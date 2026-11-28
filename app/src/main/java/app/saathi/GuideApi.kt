@@ -14,7 +14,7 @@ internal object GuideApi {
                 .put("role", c.role).put("actionable", c.actionable))
         }
         val payload = JSONObject().put("goal", goal).put("context", JSONArray(history))
-            .put("screen", JSONObject().put("headings", JSONArray(screen.headings))
+            .put("screen", JSONObject().put("surface", screen.surface).put("headings", JSONArray(screen.headings))
                 .put("controls", controls).put("scrollable", screen.scrollable))
         val connection = URL("http://127.0.0.1:8765/step").openConnection() as HttpURLConnection
         try {

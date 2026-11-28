@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -22,7 +24,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF166454))) {
                 var goal by rememberSaveable { mutableStateOf("") }
                 val service = GuideService.connected
-                var notice by rememberSaveable { mutableStateOf("") }
+                val focus = LocalFocusManager.current
+                val keyboard = LocalSoftwareKeyboardController.current
                 Surface(Modifier.fillMaxSize(), color = Color(0xFFFAF9F4)) {
                     Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
                         .padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -30,23 +33,21 @@ class MainActivity : ComponentActivity() {
                         Text("What would you like to do in Settings?", style = MaterialTheme.typography.titleLarge)
                         OutlinedTextField(goal, { goal = it.take(400) }, label = { Text("Your goal") },
                             placeholder = { Text("Make text easier to read") }, modifier = Modifier.fillMaxWidth())
-                        Text("During a guide, Saathi sends your goal, replies, and visible Settings labels and control types to OpenAI through the pilot server. Saathi outlines one suggested step. You make every tap and scroll.")
+                        Text("Saathi sends your goal, replies, available system navigation controls, and visible Settings labels to OpenAI to suggest one step at a time. Notification messages stay private. You make every tap and swipe.")
                         if (service == null) {
                             Text("Enable Saathi guidance in Accessibility, then return here.")
                             Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
                                 Text("Open Accessibility settings")
                             }
+                        } else if (service.running) {
+                            OutlinedButton(onClick = service::end) { Text("Stop guide") }
                         } else {
                             Button(enabled = goal.isNotBlank(), onClick = {
+                                focus.clearFocus()
+                                keyboard?.hide()
                                 service.begin(goal.trim())
-                                notice = "Guide started. Open your phone’s Settings within a minute."
                             }) { Text("Agree and start guide") }
-                            if (service.running) {
-                                OutlinedButton(onClick = { service.end(); notice = "" }) { Text("Stop guide") }
-                            }
                         }
-                        if (notice.isNotBlank() && service?.running == true) Text(notice)
-                        Text("Open Settings yourself after starting. Leaving Settings ends the guide.")
                     }
                 }
             }

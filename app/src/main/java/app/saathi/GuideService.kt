@@ -29,10 +29,11 @@ class GuideService : AccessibilityService() {
     private val history = ArrayDeque<String>()
     private lateinit var overlay: GuideOverlay
     private var settingsPackage: String? = null
+    private var homePackage: String? = null
+    private var settingsLabel = ""
     private var goal = ""
     private var entered = false
     private var unavailableSince = 0L
-    private var deadline = 0L
     private var generation = 0L
     private var observation: Observation? = null
     private var stableSince = 0L
@@ -42,8 +43,12 @@ class GuideService : AccessibilityService() {
     private val poll = Runnable { inspect() }
 
     override fun onServiceConnected() {
-        settingsPackage = packageManager.resolveActivity(Intent(Settings.ACTION_SETTINGS),
-            PackageManager.MATCH_SYSTEM_ONLY or PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val settings = packageManager.resolveActivity(Intent(Settings.ACTION_SETTINGS),
+            PackageManager.MATCH_SYSTEM_ONLY or PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+        settingsPackage = settings?.packageName
+        settingsLabel = settings?.applicationInfo?.loadLabel(packageManager)?.toString().orEmpty()
+        homePackage = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
         overlay = GuideOverlay(this, ::end, ::retry) { answer ->
             remember("User: " + answer)
             retry()
@@ -59,7 +64,6 @@ class GuideService : AccessibilityService() {
         }
         goal = userGoal
         running = true
-        deadline = SystemClock.elapsedRealtime() + 60_000
         schedule(100)
     }
 
@@ -119,10 +123,17 @@ class GuideService : AccessibilityService() {
 
         // A reply editor belongs to Saathi. Verify Settings is still the foreground
         // application even while the overlay or IME has input focus.
-        val front = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val visibleWindows = windows
+        val front = visibleWindows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         val root = front?.root
+        if (!entered && (root?.packageName?.toString() != settingsPackage || front?.isActive != true)) {
+            if (!overlay.editing) observe(NavigationReader.read(visibleWindows, root, homePackage,
+                settingsLabel, packageName, getSystemService(WindowManager::class.java).currentWindowMetrics))
+            schedule(180)
+            return
+        }
         if (root != null && root.packageName?.toString() != settingsPackage) {
-            if (entered || SystemClock.elapsedRealtime() > deadline) end() else schedule(200)
+            end()
             return
         }
         if (root == null || (!overlay.editing && !front.isActive)) {
@@ -137,7 +148,7 @@ class GuideService : AccessibilityService() {
                 requested = false
                 overlay.hide()
             }
-            if ((entered && time - unavailableSince > 1500) || (!entered && time > deadline)) end()
+            if (time - unavailableSince > 1500) end()
             else schedule(100)
             return
         }
@@ -178,7 +189,7 @@ class GuideService : AccessibilityService() {
     private fun request(start: Observation) {
         requested = true
         busy = true
-        overlay.present("Reading this Settings screen…")
+        overlay.present("Reading this screen…")
         val ticket = generation
         val userGoal = goal
         val context = history.toList()

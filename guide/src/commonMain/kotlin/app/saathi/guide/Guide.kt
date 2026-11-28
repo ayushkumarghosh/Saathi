@@ -1,7 +1,8 @@
 package app.saathi.guide
 
 data class Control(val id: String, val label: String, val role: String, val actionable: Boolean)
-data class Screen(val headings: List<String>, val controls: List<Control>, val scrollable: Boolean)
+data class Screen(val headings: List<String>, val controls: List<Control>, val scrollable: Boolean,
+                  val surface: String = "settings")
 enum class AdviceKind { highlight, scroll, clarify, complete, info }
 data class Advice(val kind: AdviceKind, val targetId: String?, val message: String)
 

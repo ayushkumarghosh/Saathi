@@ -5,7 +5,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import app.saathi.guide.Control
 import app.saathi.guide.Screen
 
-internal data class Observation(val windowId: Int, val screen: Screen, val bounds: Map<String, Rect>)
+internal data class Observation(val windowId: Int, val screen: Screen, val bounds: Map<String, Rect>,
+                                val scrollBounds: Rect? = null)
 
 /** Extract a bounded semantic description. Keep the geometry local to this device. */
 internal object ScreenReader {
@@ -34,7 +35,8 @@ internal object ScreenReader {
         val bounds = mutableMapOf<String, Rect>()
         var visited = 0
         var privateScreen = false
-        var scrollable = false
+        var scrollBounds: Rect? = null
+        var scrollArea = 0L
 
         // Clickable Settings rows often hold their label in a non-clickable child.
         fun visit(node: AccessibilityNodeInfo, ownerLabels: MutableList<String>? = null, depth: Int = 0) {
@@ -43,7 +45,16 @@ internal object ScreenReader {
                 privateScreen = true
                 return
             }
-            scrollable = scrollable || node.isScrollable
+            if (node.isScrollable) {
+                val visible = Rect().also(node::getBoundsInScreen)
+                if (visible.intersect(viewport)) {
+                    val area = visible.width().toLong() * visible.height()
+                    if (area > scrollArea) {
+                        scrollArea = area
+                        scrollBounds = visible
+                    }
+                }
+            }
             val role = node.className?.toString().orEmpty().substringAfterLast('.').take(48)
             val actionable = node.isEnabled && (node.isClickable || node.isCheckable || role == "SeekBar")
             val labels = if (actionable) mutableListOf<String>() else ownerLabels
@@ -72,6 +83,6 @@ internal object ScreenReader {
         }
         visit(root)
         if (privateScreen || visited > 650) return null
-        return Observation(root.windowId, Screen(headings.toList(), controls, scrollable), bounds)
+        return Observation(root.windowId, Screen(headings.toList(), controls, scrollBounds != null), bounds, scrollBounds)
     }
 }

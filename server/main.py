@@ -47,6 +47,7 @@ class Advice(BaseModel):
     kind: Kind
     targetId: str | None
     message: str
+    gesture: Literal["tap", "swipe_up", "swipe_down", "swipe_left", "swipe_right"] | None
 
 
 INSTRUCTIONS = """You guide a person through low-risk Android Settings tasks in English.
@@ -68,7 +69,11 @@ success. For requests to view information, explain any visible limitation before
 suggesting a change to a setting. If the screen provides insufficient evidence, say so. Never invent controls,
 claim to have acted, or guide credential entry, payments, security bypasses, destructive
 operations, developer-option changes or permission escalation. For such tasks use info
-and explain the pilot scope. For all kinds except highlight, targetId must be null."""
+and explain the pilot scope. For all kinds except highlight, targetId must be null.
+Set gesture to the user's physical finger movement. For scroll, give a swipe direction
+and describe the finger movement in the message (swipe up to see items farther down).
+For highlight, use tap for buttons and the matching swipe for a gesture area or slider drag.
+For info, clarify and complete, gesture is null."""
 
 
 @lru_cache
@@ -82,9 +87,18 @@ def checked(advice: Advice | None, screen: Screen) -> Advice:
     if advice is None or not 0 < len(advice.message.strip()) <= 300:
         raise HTTPException(502, "No usable instruction was returned.")
     if advice.kind == "highlight":
-        if not any(c.id == advice.targetId and c.actionable for c in screen.controls):
+        target = next((c for c in screen.controls if c.id == advice.targetId and c.actionable), None)
+        if target is None:
             raise HTTPException(502, "The suggested control is unavailable.")
-    elif advice.targetId is not None or (advice.kind == "scroll" and not screen.scrollable):
+        if target.role == "SwipeDownGesture":
+            valid = advice.gesture == "swipe_down"
+        else:
+            valid = advice.gesture == "tap" or (target.role == "SeekBar" and advice.gesture is not None)
+    elif advice.kind == "scroll":
+        valid = advice.targetId is None and screen.scrollable and advice.gesture not in (None, "tap")
+    else:
+        valid = advice.targetId is None and advice.gesture is None
+    if not valid:
         raise HTTPException(502, "The instruction does not fit this screen.")
     return advice
 

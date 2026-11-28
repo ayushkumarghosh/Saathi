@@ -28,7 +28,8 @@ internal object GuideApi {
             check(connection.responseCode == 200) { "Guide service unavailable" }
             val json = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
             return Advice(AdviceKind.valueOf(json.getString("kind")),
-                if (json.isNull("targetId")) null else json.getString("targetId"), json.getString("message"))
+                if (json.isNull("targetId")) null else json.getString("targetId"), json.getString("message"),
+                if (json.isNull("gesture")) null else Gesture.valueOf(json.getString("gesture")))
         } finally {
             connection.disconnect()
         }

@@ -174,7 +174,7 @@ class GuideService : AccessibilityService() {
             requested = false
             stableSince = SystemClock.elapsedRealtime()
             overlay.hide()
-        } else if (last.bounds != now.bounds) {
+        } else if (last.bounds != now.bounds || last.scrollBounds != now.scrollBounds) {
             stableSince = SystemClock.elapsedRealtime()
             accepted?.let { display(it, now) }
         }
@@ -183,7 +183,10 @@ class GuideService : AccessibilityService() {
     }
 
     private fun display(advice: Advice, now: Observation) {
-        overlay.present(advice.message, now.bounds[advice.targetId], canReply = advice.kind == AdviceKind.clarify)
+        val target = now.bounds[advice.targetId]
+        val gestureArea = if (advice.kind == AdviceKind.scroll) now.scrollBounds else target
+        overlay.present(advice.message, target, canReply = advice.kind == AdviceKind.clarify,
+            gesture = advice.gesture, gestureArea = gestureArea)
     }
 
     private fun request(start: Observation) {

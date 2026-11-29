@@ -28,6 +28,10 @@ The pilot server is local and unauthenticated. The USB/emulator reverse tunnel k
 
 ## How a step works
 
+For an ordinary form, Android reports the field label or hint and whether it has focus. The guide skips field values and editable descendants. A focused field offers **Finished typing** when Saathi is waiting for entry. Changed results can also trigger the next instruction. Saathi uses accessibility descriptions, linked labels, and selected or expanded states when the app exposes them. The instruction panel uses the visible keyboard bounds to leave room for input.
+
+The current guide keeps the original goal and up to six recent context entries in memory. When a clarification is active, its question and answer take one of those slots. Suggestions are marked unconfirmed. A matched tap or **Finished typing** contributes separate evidence of what the user did. Ending the session clears this history.
+
 When a task requires signing in, the model can mark a visible sign-in button for a private handoff. Saathi pauses screen observations as soon as it highlights that button. Choose your account and finish signing in yourself. The **Move** button repositions the paused guide if it covers a control. Return to the original app and tap **Resume** to continue your goal from the screen you reached. You can also cancel sign-in and resume there.
 
 On navigation screens, Android reports available system gesture areas, Quick Settings footer controls and visible launcher shortcuts. Saathi matches shortcut labels against installed launcher activities locally. The request excludes the installed app inventory, notification shade messages, and tile values.

@@ -22,6 +22,15 @@ class AdviceTest {
         assertTrue(Advice(AdviceKind.clarify, null, "What would you like to change?").validFor(original, original))
     }
 
+    @Test fun changedFieldFocusInvalidatesOldAdvice() {
+        val field = Control("c0", "Destination", "TextField", true)
+        val before = original.copy(controls = listOf(field))
+        val focused = before.copy(controls = listOf(field.copy(states = listOf("focused"))))
+        assertTrue(point.validFor(before, before))
+        assertFalse(point.validFor(before, focused))
+        assertFalse(point.copy(kind = AdviceKind.sign_in).validFor(focused, focused))
+    }
+
     @Test fun signInRequiresACurrentVisibleTapTarget() {
         val screen = original.copy(surface = "app", controls = listOf(Control("c0", "Continue with SSO", "Button", true)))
         val entry = Advice(AdviceKind.sign_in, "c0", "Tap to sign in privately.", Gesture.tap)

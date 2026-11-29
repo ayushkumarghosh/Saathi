@@ -1,6 +1,7 @@
 package app.saathi
 
 import android.graphics.Rect
+import android.os.Build
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
@@ -27,12 +28,47 @@ internal object ScreenReader {
     private val credentialHint = Regex("""user.?name|e.?mail|password|passcode|verification|one.?time|\botp\b""",
         RegexOption.IGNORE_CASE)
 
+    private fun safeLabel(raw: CharSequence?): String {
+        val value = raw?.toString()?.trim().orEmpty()
+        return value.takeIf { it.length in 1..120 && !privateLabel.containsMatchIn(it) }.orEmpty()
+    }
+
+    private val AccessibilityNodeInfo.isField: Boolean
+        get() = isEditable || className == "android.widget.EditText"
+
     private fun textOf(node: AccessibilityNodeInfo): String {
-        if (node.isPassword || node.isEditable) return ""
+        if (node.isPassword || node.isField || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) return ""
         val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
         if (id.contains("summary", true) || id.contains("value", true)) return ""
-        val value = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
-        return value.takeIf { it.length in 1..120 && !privateLabel.containsMatchIn(it) }.orEmpty()
+        return safeLabel(node.text).ifEmpty { safeLabel(node.contentDescription) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun linkedLabel(node: AccessibilityNodeInfo): String {
+        val labels = if (Build.VERSION.SDK_INT >= 36) node.labeledByList else listOfNotNull(node.labeledBy)
+        return labels.filter { it.windowId == node.windowId && it.isVisibleToUser }
+            .map(::textOf).filter(String::isNotBlank).distinct().joinToString(" · ").take(145)
+    }
+
+    private fun credentialField(node: AccessibilityNodeInfo): Boolean {
+        val variation = node.inputType and InputType.TYPE_MASK_VARIATION
+        val email = (node.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+            variation in setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
+        return email || credentialHint.containsMatchIn(node.hintText ?: "") ||
+            credentialHint.containsMatchIn(node.viewIdResourceName.orEmpty().substringAfterLast('/'))
+    }
+
+    private fun statesOf(node: AccessibilityNodeInfo) = buildList {
+        if (node.isField && node.isFocused) add("focused")
+        if (node.isSelected) add("selected")
+        val expanded = if (Build.VERSION.SDK_INT >= 36) node.expandedState else 0
+        when {
+            expanded == AccessibilityNodeInfo.EXPANDED_STATE_PARTIAL -> add("partially expanded")
+            expanded == AccessibilityNodeInfo.EXPANDED_STATE_FULL -> add("expanded")
+            expanded == AccessibilityNodeInfo.EXPANDED_STATE_COLLAPSED -> add("collapsed")
+            AccessibilityAction.ACTION_COLLAPSE in node.actionList && AccessibilityAction.ACTION_EXPAND !in node.actionList -> add("expanded")
+            AccessibilityAction.ACTION_EXPAND in node.actionList && AccessibilityAction.ACTION_COLLAPSE !in node.actionList -> add("collapsed")
+        }
     }
 
     private fun scrollGestures(node: AccessibilityNodeInfo): List<Gesture>? {
@@ -62,14 +98,7 @@ internal object ScreenReader {
             if (!node.isVisibleToUser) return true
             if (depth > 30 || ++visited > 650 || node.isPassword ||
                 (android.os.Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) return false
-            if (node.isEditable) {
-                if (!resumingSignIn) return true
-                val variation = node.inputType and InputType.TYPE_MASK_VARIATION
-                val email = (node.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
-                    variation in setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
-                return !email && !credentialHint.containsMatchIn(node.hintText ?: "") &&
-                    !credentialHint.containsMatchIn(node.viewIdResourceName.orEmpty().substringAfterLast('/'))
-            }
+            if (node.isField) return !resumingSignIn || !credentialField(node)
             val control = insideControl || (node.isEnabled && (node.isClickable || node.isCheckable ||
                 node.className?.toString()?.substringAfterLast('.') == "SeekBar"))
             val pageTitle = node.isHeading || (needsPageTitle && !control) ||
@@ -107,8 +136,18 @@ internal object ScreenReader {
                 privateScreen = true
                 return
             }
-            // An ordinary search box is common on app home screens. Never read its value or children.
-            if (node.isEditable) return
+            if (node.isField) {
+                // Field text, content descriptions, state descriptions and descendants can include the value.
+                if (!node.isEditable || !node.isEnabled || controls.size >= 64 || credentialField(node)) return
+                val name = linkedLabel(node).ifEmpty { safeLabel(node.hintText) }.ifEmpty { "Text field" }
+                if (credentialHint.containsMatchIn(name)) return
+                val rect = Rect().also(node::getBoundsInScreen)
+                if (!rect.intersect(viewport)) return
+                val id = "c${controls.size}"
+                controls += Control(id, name, "TextField", true, statesOf(node))
+                bounds[id] = rect
+                return
+            }
             if (node.isScrollable) {
                 val visible = Rect().also(node::getBoundsInScreen)
                 if (visible.intersect(viewport)) {
@@ -116,7 +155,8 @@ internal object ScreenReader {
                 }
             }
             val role = node.className?.toString().orEmpty().substringAfterLast('.').take(48)
-            val actionable = node.isEnabled && (node.isClickable || node.isCheckable || role == "SeekBar")
+            val actionable = node.isEnabled && (node.isClickable || node.isCheckable || role == "SeekBar" ||
+                AccessibilityAction.ACTION_CLICK in node.actionList)
             val labels = if (actionable) mutableListOf<String>() else ownerLabels
             val label = textOf(node)
             if (label.isNotEmpty()) {
@@ -125,7 +165,7 @@ internal object ScreenReader {
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, labels, depth + 1) }
             if (!actionable || controls.size >= 64) return
-            val title = labels.orEmpty().distinct().joinToString(" · ").take(145)
+            val title = labels.orEmpty().distinct().joinToString(" · ").take(145).ifBlank { linkedLabel(node) }
             val rect = Rect().also(node::getBoundsInScreen)
             if (title.isBlank()) {
                 // Some OEMs expose an unlabeled switch inside a labeled, clickable row.
@@ -135,7 +175,7 @@ internal object ScreenReader {
             if (!rect.intersect(viewport)) return
             val id = "c${controls.size}"
             val state = if (node.isCheckable) (if (node.isChecked) " (on)" else " (off)") else ""
-            controls += Control(id, title + state, role.ifBlank { "Control" }, true)
+            controls += Control(id, title + state, role.ifBlank { "Control" }, true, statesOf(node))
             bounds[id] = rect
         }
         visit(root)

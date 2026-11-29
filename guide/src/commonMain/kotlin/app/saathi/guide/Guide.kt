@@ -1,6 +1,7 @@
 package app.saathi.guide
 
-data class Control(val id: String, val label: String, val role: String, val actionable: Boolean)
+data class Control(val id: String, val label: String, val role: String, val actionable: Boolean,
+                   val states: List<String> = emptyList())
 data class Screen(val headings: List<String>, val controls: List<Control>, val scrollable: Boolean,
                   val surface: String = "settings", val scrollGestures: List<Gesture>? = null)
 enum class AdviceKind { highlight, sign_in, scroll, clarify, complete, info }
@@ -15,7 +16,7 @@ fun Advice.validFor(request: Screen, current: Screen): Boolean {
     return when (kind) {
         AdviceKind.sign_in -> current.surface in setOf("app", "settings") && gesture == Gesture.tap &&
             current.controls.singleOrNull { it.id == targetId && it.actionable }?.let {
-                it.role !in setOf("SwipeDownGesture", "SwipeUpGesture", "SeekBar")
+                it.role !in setOf("SwipeDownGesture", "SwipeUpGesture", "SeekBar", "TextField")
             } == true
         AdviceKind.highlight -> {
             val target = current.controls.singleOrNull { it.id == targetId && it.actionable } ?: return false

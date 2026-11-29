@@ -43,6 +43,7 @@ class GuideService : AccessibilityService() {
     private var requested = false
     private var busy = false
     private var accepted: Advice? = null
+    private var editedField: Pair<Int, String>? = null
     // Only window metadata is needed while the person is signing in.
     private data class SignIn(val origin: String, var highlightedWindow: Int?)
     private var signIn: SignIn? = null
@@ -55,7 +56,7 @@ class GuideService : AccessibilityService() {
         settingsPackage = settings?.packageName
         homePackage = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
             PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        overlay = GuideOverlay(this, ::end, ::retry, ::resumeGuide) { answer ->
+        overlay = GuideOverlay(this, ::end, ::retry, ::resumeGuide, ::finishedTyping) { answer ->
             // Keep the user's answer with its question even through several detours.
             val question = accepted?.message.orEmpty().take((380 - answer.length).coerceAtLeast(0))
             clarification = "Q: $question / User: $answer".take(400)
@@ -83,6 +84,7 @@ class GuideService : AccessibilityService() {
         accepted = null
         signIn = null
         pausedForPrivacy = false
+        editedField = null
         observation = null
         goal = ""
         history.clear()
@@ -123,8 +125,27 @@ class GuideService : AccessibilityService() {
             return
         }
         when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                // The event can carry the entire input. Use only its identity and geometry.
+                val last = observation ?: return
+                if (event.windowId != last.windowId || event.isPassword || overlay.editing) return
+                val field = last.screen.controls.singleOrNull { it.role == "TextField" && "focused" in it.states } ?: return
+                val key = last.windowId to field.id
+                if (editedField == key) return
+                val source = event.source ?: return
+                if (android.os.Build.VERSION.SDK_INT >= 34 && source.isAccessibilityDataSensitive) return
+                val box = Rect().also(source::getBoundsInScreen)
+                if (!source.isEditable || source.isPassword || last.bounds[field.id]?.let(box::contains) != true) return
+                editedField = key
+                remember("Observed editing in ${field.label}. The value and whether entry is finished are unknown.")
+                schedule(150)
+            }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && event.windowId != observation?.windowId) {
+                    schedule(0)
+                    return
+                }
                 if (!overlay.editing) {
                     if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) rememberTap(event)
                     // Invalidate the previous window even before the replacement tree is available.
@@ -153,7 +174,9 @@ class GuideService : AccessibilityService() {
         event.source?.getBoundsInScreen(box) ?: return
         if (box.isEmpty) return
         val tapped = last.screen.controls.singleOrNull { last.bounds[it.id]?.contains(box) == true } ?: return
-        if (tapped.id != suggestion.targetId) {
+        if (tapped.id == suggestion.targetId) {
+            remember("Observed tap on ${tapped.label} on ${last.screen.headings.firstOrNull().orEmpty()}.")
+        } else {
             remember("User tapped ${tapped.label} on ${last.screen.headings.firstOrNull().orEmpty()} instead of following the last suggestion.")
         }
     }
@@ -177,11 +200,18 @@ class GuideService : AccessibilityService() {
         val visibleWindows = windows
         val front = visibleWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .let { apps -> apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull() }
-        val foreground = front != null && (front.isActive || (checkAfterDone && front.isFocused &&
-            visibleWindows.any { it.isActive && it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }))
+        val foreground = front != null && (front.isActive || (front.isFocused && visibleWindows.any {
+            it.isActive && (it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                (it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && it.root?.packageName == packageName))
+        }))
         val root = front?.root
         val pkg = root?.packageName?.toString()
         val metrics = getSystemService(WindowManager::class.java).currentWindowMetrics
+        val keyboard = visibleWindows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        val viewport = Rect(metrics.bounds)
+        overlay.keyboardTop = keyboard?.let { Rect().also(it::getBoundsInScreen) }
+            ?.takeIf { !it.isEmpty && it.intersects(viewport.left, viewport.top, viewport.right, viewport.bottom) }?.top
+        overlay.keyboardTop?.let { viewport.bottom = minOf(viewport.bottom, it) }
         val system = visibleWindows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_SYSTEM &&
             (it.isActive || it.isFocused) }?.root
         if (overlay.editing && observation?.windowId == front?.id && system == null) { schedule(180); return }
@@ -219,7 +249,7 @@ class GuideService : AccessibilityService() {
         unavailableSince = 0L
         showingUnreadable = false
         val now = ScreenReader.read(root, front.title?.toString().orEmpty(),
-            metrics.bounds, if (pkg == settingsPackage) "settings" else "app")
+            viewport, if (pkg == settingsPackage) "settings" else "app")
         if (now == null) {
             pauseForPrivacy()
             return
@@ -234,7 +264,16 @@ class GuideService : AccessibilityService() {
             remember("The user finished a private step. Continue the original goal using the current screen.")
         }
         val last = observation
+        val focused = now.screen.controls.singleOrNull { it.role == "TextField" && "focused" in it.states }
+        if (focused == null || editedField != (now.windowId to focused.id)) editedField = null
         if (last?.windowId != now.windowId || last.screen != now.screen) {
+            if (last?.windowId == now.windowId && last.originPackage == now.originPackage &&
+                last.screen.controls.any { it.role == "TextField" && "focused" in it.states }) {
+                val previous = last.screen.controls.filter { it.actionable }.map { it.role to it.label }.toSet()
+                val added = now.screen.controls.filter { it.actionable && (it.role to it.label) !in previous }
+                if (added.isNotEmpty()) remember("Newly available after field focus: " +
+                    added.take(4).joinToString { it.label })
+            }
             generation++
             accepted = null
             requested = false
@@ -250,9 +289,24 @@ class GuideService : AccessibilityService() {
 
     private fun display(advice: Advice, now: Observation) {
         val target = now.bounds[advice.targetId]
+        val field = now.screen.controls.singleOrNull { it.role == "TextField" && "focused" in it.states }
         val gestureArea = if (advice.kind == AdviceKind.scroll) now.scrollBounds else target
         overlay.present(advice.message, target, canReply = advice.kind == AdviceKind.clarify,
-            gesture = advice.gesture, gestureArea = gestureArea)
+            gesture = advice.gesture, gestureArea = gestureArea,
+            canFinishTyping = field != null && (advice.targetId == field.id || advice.kind == AdviceKind.info),
+            avoidArea = now.bounds[field?.id])
+    }
+
+    private fun finishedTyping() {
+        val before = observation ?: return
+        val field = before.screen.controls.singleOrNull { it.role == "TextField" && "focused" in it.states } ?: return
+        inspect()
+        val current = observation ?: return
+        if (current.windowId != before.windowId || current.originPackage != before.originPackage ||
+            current.screen.controls.none { it == field }) return
+        remember("User confirmed they finished typing in ${field.label}. The value was not observed.")
+        retry()
+        overlay.hide()
     }
 
     private fun showSignInPause(handoff: SignIn) {

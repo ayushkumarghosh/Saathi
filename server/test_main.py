@@ -5,6 +5,20 @@ from server.main import Advice, Control, Screen, Turn, checked
 
 
 class AdviceTests(unittest.TestCase):
+    def test_ordinary_field_metadata_and_old_controls(self):
+        field = Control(id="c1", label="Destination", role="TextField", actionable=True, states=["focused"])
+        screen = Screen(surface="app", headings=["Trip"], controls=[field], scrollable=False)
+        tap = Advice(kind="highlight", targetId="c1", gesture="tap", message="Enter your destination.")
+        self.assertEqual(checked(tap, screen), tap)
+        question = Advice(kind="clarify", targetId=None, gesture=None, message="What appears in the field?")
+        confirmed = ["User confirmed they finished typing in Destination. The value was not observed."]
+        self.assertIn("Reply yes or no", checked(question, screen, confirmed).message)
+        with self.assertRaises(HTTPException):
+            checked(tap.model_copy(update={"kind": "sign_in"}), screen)
+        self.assertEqual(self.screen.controls[0].states, [])
+        with self.assertRaises(ValidationError):
+            Control.model_validate({**field.model_dump(), "states": ["arbitrary field contents"]})
+
     def setUp(self):
         self.screen = Screen(headings=["Settings"], scrollable=False, controls=[
             Control(id="c0", label="Example", role="Button", actionable=True)])

@@ -19,6 +19,7 @@ class Control(BaseModel):
     label: str = Field(min_length=1, max_length=160)
     role: str = Field(max_length=50)
     actionable: bool
+    states: list[Literal["focused", "selected", "expanded", "partially expanded", "collapsed"]] = Field(default_factory=list)
 
 
 class Screen(BaseModel):
@@ -80,7 +81,20 @@ page to recover. If a different tap took them into an unrelated category, guide
 them back to the known relevant page before searching further. Only recommend
 scrolling on a page that plausibly contains the requested setting. Preserve the user's clarified goal. If a list reaches its end
 without the target, avoid loops or promises that the feature exists on this device.
-Editable values are hidden: prefer visible controls. If going back
+TextField controls describe ordinary inputs by label or hint. Their values are private.
+When the user wants to fill a form or search, let them supply the value directly in the app.
+Missing the value is not ambiguity about the goal: do not ask them for the destination, query,
+name or other field contents in the guide chat.
+Whenever instructing the user to type, return kind highlight with the TextField ID and tap gesture,
+including when it already has focus. For a focused field explain what to enter without asking
+for the value in chat or asking the user to tap it again. The user can confirm with Finished typing.
+If history reports newly available results or a next action after field focus, highlight the relevant
+result or next action now. Say to tap it when ready; this lets the user finish typing at their own pace.
+Do not repeat the field instruction in this case. Use Finished typing when the visible screen has
+not changed. After the user confirms entry, ask only about the outcome if it is still unclear.
+Never ask what is in a field. Never infer entry from focus, or task completion from editing alone.
+Use selected, expanded and collapsed states to avoid redundant actions. A suggested step is unconfirmed;
+an observed tap confirms an interaction, not its outcome. Use the current screen to verify progress. If going back
 helps, use info and describe one manual action. Ask a short question with clarify if
 the user's intent is ambiguous. Complete only when the visible state or user confirms
 success. For requests to view information, explain any visible limitation before
@@ -101,7 +115,7 @@ def client():
     return AsyncOpenAI(timeout=20, max_retries=0)
 
 
-def checked(advice: Advice | None, screen: Screen) -> Advice:
+def checked(advice: Advice | None, screen: Screen, context: list[str] | None = None) -> Advice:
     if advice is None or not 0 < len(advice.message.strip()) <= 300:
         raise HTTPException(502, "No usable instruction was returned.")
     if advice.kind in ("highlight", "sign_in"):
@@ -110,7 +124,7 @@ def checked(advice: Advice | None, screen: Screen) -> Advice:
             raise HTTPException(502, "The suggested control is unavailable.")
         if advice.kind == "sign_in":
             valid = (screen.surface in ("app", "settings") and advice.gesture == "tap"
-                     and target.role not in ("SwipeDownGesture", "SwipeUpGesture", "SeekBar"))
+                     and target.role not in ("SwipeDownGesture", "SwipeUpGesture", "SeekBar", "TextField"))
         elif target.role in ("SwipeDownGesture", "SwipeUpGesture"):
             valid = advice.gesture == {"SwipeDownGesture": "swipe_down", "SwipeUpGesture": "swipe_up"}[target.role]
         else:
@@ -123,6 +137,9 @@ def checked(advice: Advice | None, screen: Screen) -> Advice:
         valid = advice.targetId is None and advice.gesture is None
     if not valid:
         raise HTTPException(502, "The instruction does not fit this screen.")
+    if advice.kind == "clarify" and context and context[-1].startswith("User confirmed they finished typing in "):
+        if any(c.role == "TextField" and "focused" in c.states for c in screen.controls):
+            return advice.model_copy(update={"message": "Did the app show the result you expected? Reply yes or no."})
     return advice
 
 
@@ -140,7 +157,7 @@ async def step(turn: Turn) -> Advice:
     except OpenAIError:
         # SDK error bodies can contain request data. Keep those out of client responses.
         raise HTTPException(502, "OpenAI is unavailable. Check the server key, model access and quota.") from None
-    advice = checked(response.output_parsed, turn.screen)
+    advice = checked(response.output_parsed, turn.screen, turn.context)
     if advice.kind == "sign_in" and not turn.supportsSignInHandoff:
         return Advice(kind="info", targetId=None, gesture=None,
                       message="Stop the guide to sign in privately, then start it again when you’re back in the app.")

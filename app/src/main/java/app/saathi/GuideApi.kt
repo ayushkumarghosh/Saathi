@@ -11,7 +11,7 @@ internal object GuideApi {
         val controls = JSONArray()
         screen.controls.forEach { c ->
             controls.put(JSONObject().put("id", c.id).put("label", c.label)
-                .put("role", c.role).put("actionable", c.actionable))
+                .put("role", c.role).put("actionable", c.actionable).put("states", JSONArray(c.states)))
         }
         val payload = JSONObject().put("goal", goal).put("context", JSONArray(history))
             .put("supportsSignInHandoff", true)

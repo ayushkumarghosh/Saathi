@@ -14,8 +14,10 @@ internal object GuideApi {
                 .put("role", c.role).put("actionable", c.actionable))
         }
         val payload = JSONObject().put("goal", goal).put("context", JSONArray(history))
+            .put("supportsSignInHandoff", true)
             .put("screen", JSONObject().put("surface", screen.surface).put("headings", JSONArray(screen.headings))
-                .put("controls", controls).put("scrollable", screen.scrollable))
+                .put("controls", controls).put("scrollable", screen.scrollable)
+                .put("scrollGestures", screen.scrollGestures?.let { JSONArray(it.map(Gesture::name)) }))
         val connection = URL("http://127.0.0.1:8765/step").openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"

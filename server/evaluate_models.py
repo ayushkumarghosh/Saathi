@@ -13,6 +13,9 @@ RATES = {"gpt-5.4-mini": (.75, .075, 4.50), "gpt-5.4-nano": (.20, .02, 1.25),
 # Freeze expected decisions before running. Results score the action and current
 # control ID only; read the printed messages separately for instructional quality.
 CASES = [
+    ("Required sign-in", "Create a note", "Secure Notes", ["Sign in with Google"], False, (), {"sign_in:c0"}),
+    ("Different identity provider", "View the course library", "Member access", ["Continue with SSO"], False, (), {"sign_in:c0"}),
+    ("Optional sign-in", "Browse as a guest", "Welcome", ["Log in", "Browse as guest"], False, (), {"highlight:c1"}),
     ("Starting in Saathi", "Check battery usage", "Saathi", ["Top edge of screen"], False, (), {"highlight:c0"}),
     ("Launcher shortcut", "Make text larger", "Home launcher", ["Top edge of screen", "Settings"], False, (), {"highlight:c1"}),
     ("Expanded shade", "Check battery usage", "Quick Settings and notification shade",
@@ -38,10 +41,11 @@ async def evaluate(model, case):
     name, goal, heading, labels, scrollable, context, expected = case
     navigation = heading in {"Saathi", "Home launcher", "Quick Settings and notification shade"}
     roles = {"Top edge of screen": "SwipeDownGesture", "Settings": "App shortcut"} if navigation else {}
-    screen = Screen(surface="navigation" if navigation else "settings", headings=[heading], scrollable=scrollable,
+    surface = "app" if heading in {"Secure Notes", "Member access", "Welcome"} else "settings"
+    screen = Screen(surface="navigation" if navigation else surface, headings=[heading], scrollable=scrollable,
         controls=[Control(id=f"c{i}", label=label, role=roles.get(label, "Button"), actionable=True)
                   for i, label in enumerate(labels)])
-    turn = Turn(goal=goal, context=list(context), screen=screen)
+    turn = Turn(goal=goal, context=list(context), screen=screen, supportsSignInHandoff=True)
     start = time.monotonic()
     result = await client().responses.parse(model=model, instructions=INSTRUCTIONS, input=turn.model_dump_json(),
         text_format=Advice, max_output_tokens=600, store=False)

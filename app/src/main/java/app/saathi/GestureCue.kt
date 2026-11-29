@@ -1,68 +1,80 @@
 package app.saathi
 
+import android.animation.ValueAnimator
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.Path
+import android.os.SystemClock
+import android.view.View
 import app.saathi.guide.Gesture
-import kotlin.math.atan2
-import kotlin.math.hypot
-import kotlin.math.roundToInt
+import kotlin.math.min
 
-/** Draws a fingertip contact and its motion in screen coordinates. */
-internal class GestureCue(val gesture: Gesture, area: Rect, screen: Rect, private val density: Float) {
-    private val ink = Color.rgb(0, 87, 76)
-    private val contact = Color.rgb(69, 225, 191)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val startX = if (gesture == Gesture.tap && area.width() > 130 * density)
-        area.left + area.width() * .82f else area.exactCenterX()
-    private val startY = area.exactCenterY()
-    private val travel = 64 * density
-    private val endX = (startX + gesture.dx * travel).coerceIn(screen.left.toFloat(), screen.right.toFloat())
-    private val endY = (startY + gesture.dy * travel).coerceIn(screen.top.toFloat(), screen.bottom.toFloat())
-    private val distance = hypot(endX - startX, endY - startY)
-    private val angle = Math.toDegrees(atan2(gesture.dy.toDouble(), gesture.dx.toDouble())).toFloat()
-    val bounds = Rect(minOf(startX, endX).toInt(), minOf(startY, endY).toInt(),
-        maxOf(startX, endX).toInt() + 1, maxOf(startY, endY).toInt() + 1).apply {
-        val margin = (17 * density).roundToInt()
-        inset(-margin, -margin)
-        intersect(screen)
+/** An instruction-card illustration. Its canvas never extends over the highlighted control. */
+internal class GestureCue(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
+    private val mint = Color.rgb(69, 225, 191)
+    private val hand = Path().apply {
+        moveTo(-3f, 1f)
+        cubicTo(-3f, -3f, 3f, -3f, 3f, 1f)
+        lineTo(3f, 7f)
+        lineTo(9f, 8f)
+        quadTo(13f, 9f, 12f, 14f)
+        lineTo(11f, 19f)
+        lineTo(1f, 19f)
+        lineTo(-6f, 11f)
+        quadTo(-8f, 7f, -5f, 7f)
+        lineTo(-3f, 9f)
+        close()
+    }
+    private var epoch = 0L
+    var gesture: Gesture? = null
+        set(value) {
+            if (field != value) epoch = SystemClock.uptimeMillis()
+            field = value
+            visibility = if (value == null) GONE else VISIBLE
+            contentDescription = value?.name?.replace('_', ' ')
+            invalidate()
+        }
 
-    fun draw(canvas: Canvas, phase: Float) {
+    override fun onDraw(canvas: Canvas) {
+        val move = gesture ?: return
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        val phase = if (animate) ((SystemClock.uptimeMillis() - epoch) % 1400L) / 1400f else .55f
+        val progress = (phase / .78f).coerceIn(0f, 1f)
+        val ease = progress * progress * (3f - 2f * progress)
         canvas.save()
-        canvas.translate(startX, startY)
-        canvas.rotate(angle)
-        canvas.scale(density, density)
-        val progress = ((phase - .12f) / .62f).coerceIn(0f, 1f)
-        val ease = progress * progress * (3 - 2 * progress)
-        val length = distance / density
-        if (gesture == Gesture.tap) {
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            paint.color = ink
-            paint.alpha = ((1f - progress) * 210).roundToInt()
-            canvas.drawCircle(0f, 0f, 6f + 10f * ease, paint)
+        canvas.translate(width / 2f, height / 2f - 4 * resources.displayMetrics.density)
+        val scale = min(width / 58f, height / 66f)
+        canvas.scale(scale, scale)
+        paint.style = Paint.Style.STROKE
+        paint.color = mint
+        paint.strokeWidth = 2.6f
+        if (move == Gesture.tap) {
+            canvas.drawCircle(0f, 0f, 5f + 9f * ease, paint)
+            canvas.translate(0f, 4f * (1 - ease))
         } else {
-            // A two-tone rail remains legible against both dark and light controls.
-            for (stroke in 0..1) {
-                paint.color = if (stroke == 0) Color.WHITE else ink
-                paint.strokeWidth = if (stroke == 0) 5f else 2f
-                canvas.drawLine(0f, 0f, length, 0f, paint)
-                val head = minOf(6f, length / 3)
-                canvas.drawLine(length - head, -head, length, 0f, paint)
-                canvas.drawLine(length - head, head, length, 0f, paint)
-            }
+            val dx = move.dx.toFloat()
+            val dy = move.dy.toFloat()
+            val x = dx * 15f
+            val y = dy * 15f
+            canvas.drawLine(-x, -y, x, y, paint)
+            canvas.drawLine(x, y, x - 6*dx + 5*dy, y - 6*dy - 5*dx, paint)
+            canvas.drawLine(x, y, x - 6*dx - 5*dy, y - 6*dy + 5*dx, paint)
+            canvas.translate(x * (2*ease - 1), y * (2*ease - 1))
         }
         paint.style = Paint.Style.FILL
-        val x = length * ease
-        val radius = if (gesture == Gesture.tap) 5f + 1.5f * (1f - ease) else 6f
-        paint.color = ink
-        canvas.drawCircle(x, 0f, radius + 2.5f, paint)
         paint.color = Color.WHITE
-        canvas.drawCircle(x, 0f, radius + 1f, paint)
-        paint.color = contact
-        canvas.drawCircle(x, 0f, radius - 1f, paint)
+        canvas.drawPath(hand, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f
+        paint.color = Color.rgb(8, 102, 86)
+        canvas.drawPath(hand, paint)
         canvas.restore()
+        if (animate && isShown) postInvalidateOnAnimation()
     }
 }

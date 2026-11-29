@@ -3,6 +3,7 @@ package app.saathi
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -30,10 +31,10 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
                         .padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("Saathi", style = MaterialTheme.typography.headlineLarge)
-                        Text("What would you like to do in Settings?", style = MaterialTheme.typography.titleLarge)
+                        Text("What would you like to do on your phone?", style = MaterialTheme.typography.titleLarge)
                         OutlinedTextField(goal, { goal = it.take(400) }, label = { Text("Your goal") },
-                            placeholder = { Text("Make text easier to read") }, modifier = Modifier.fillMaxWidth())
-                        Text("Saathi sends your goal, replies, available system navigation controls, and visible Settings labels to OpenAI to suggest one step at a time. Notification messages stay private. You make every tap and swipe.")
+                            placeholder = { Text("Find the stopwatch in Clock") }, modifier = Modifier.fillMaxWidth())
+                        Text("While the guide is on, Saathi sends your goal, replies, visible app names, screen titles and control labels to OpenAI for each step. Labels can contain personal information. Typed field values and notification shade messages are excluded. You make every tap and swipe and can stop at any time.")
                         if (service == null) {
                             Text("Enable Saathi guidance in Accessibility, then return here.")
                             Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
@@ -45,7 +46,10 @@ class MainActivity : ComponentActivity() {
                             Button(enabled = goal.isNotBlank(), onClick = {
                                 focus.clearFocus()
                                 keyboard?.hide()
-                                service.begin(goal.trim())
+                                val insets = window.decorView.rootWindowInsets
+                                val nav = insets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+                                val tappable = insets?.getInsets(WindowInsets.Type.tappableElement())?.bottom
+                                service.begin(goal.trim(), if (tappable == 0) nav else 0)
                             }) { Text("Agree and start guide") }
                         }
                     }

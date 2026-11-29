@@ -10,11 +10,9 @@ import app.saathi.guide.Screen
 
 /** Expose navigation affordances. The model selects the target and writes the instruction. */
 internal object NavigationReader {
-    fun read(windows: List<AccessibilityWindowInfo>, app: AccessibilityNodeInfo?,
-             homePackage: String?, settingsLabel: String, ownPackage: String, metrics: WindowMetrics): Observation {
-        val system = windows.firstOrNull {
-            it.type == AccessibilityWindowInfo.TYPE_SYSTEM && (it.isActive || it.isFocused)
-        }?.root?.takeIf { it.packageName?.toString() == "com.android.systemui" }
+    fun read(system: AccessibilityNodeInfo?, app: AccessibilityNodeInfo?, homePackage: String?,
+             launcherLabels: Set<String>, ownPackage: String, metrics: WindowMetrics,
+             windows: List<AccessibilityWindowInfo>, homeGestureHeight: Int): Observation {
         val shade = system?.takeIf { root ->
             listOf("notification_panel", "quick_settings_container", "qs_frame").any { id ->
                 root.findAccessibilityNodeInfosByViewId("com.android.systemui:id/$id").any { it.isVisibleToUser }
@@ -22,6 +20,7 @@ internal object NavigationReader {
         }
         val controls = mutableListOf<Control>()
         val bounds = mutableMapOf<String, Rect>()
+        var drawerBounds: Rect? = null
         fun add(label: String, role: String, rect: Rect) {
             if (!rect.intersect(metrics.bounds) || rect in bounds.values || controls.size >= 64) return
             val id = "c${controls.size}"
@@ -49,20 +48,43 @@ internal object NavigationReader {
             for (id in listOf("qs_footer_actions", "qs_footer", "quick_settings_footer")) {
                 shade.findAccessibilityNodeInfosByViewId("com.android.systemui:id/$id").forEach { collect(it, 0) }
             }
-        } else if (app != null && app.packageName?.toString() == homePackage && settingsLabel.isNotBlank()) {
-            // Expose only the actual Settings shortcut, never a list of installed apps.
-            app.findAccessibilityNodeInfosByText(settingsLabel).filter {
-                it.isVisibleToUser && it.isEnabled && it.isClickable &&
-                    (it.text?.toString() == settingsLabel || it.contentDescription?.toString() == settingsLabel)
-            }.forEach { add(settingsLabel, "App shortcut", Rect().also(it::getBoundsInScreen)) }
+        } else if (system == null && app != null && app.packageName?.toString() == homePackage) {
+            // Match visible shortcuts locally. Exclude widgets, search text and app suggestions' descriptions.
+            var count = 0
+            fun visit(node: AccessibilityNodeInfo, depth: Int) {
+                if (++count > 650 || depth > 30 || !node.isVisibleToUser || node.isEditable || node.isPassword ||
+                    node.packageName?.toString() != homePackage || node.className?.endsWith("AppWidgetHostView") == true) return
+                val box = Rect().also(node::getBoundsInScreen)
+                val label = listOf(node.text, node.contentDescription).mapNotNull { it?.toString() }
+                    .firstOrNull { it in launcherLabels }
+                if (node.isEnabled && node.isClickable && label != null) add(label, "App shortcut", box)
+                if (node.viewIdResourceName?.substringAfterLast('/') == "workspace") {
+                    add("Home screen app drawer gesture", "SwipeUpGesture", Rect(box.centerX() - box.width()/8,
+                        box.centerY(), box.centerX() + box.width()/8, box.centerY() + box.height()/10))
+                }
+                for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, depth + 1) }
+                if (node.isScrollable && box.intersect(screen) && drawerBounds == null) drawerBounds = box
+            }
+            visit(app, 0)
+        } else if (system == null && app?.packageName?.toString() == ownPackage) {
+            val home = windows.asSequence().filter { it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
+                .mapNotNull { it.root }.filter { it.packageName?.toString() == "com.android.systemui" }
+                .flatMap { it.findAccessibilityNodeInfosByViewId("com.android.systemui:id/home").asSequence() }
+                .firstOrNull { it.isClickable && it.isVisibleToUser }
+            val bottom = metrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom
+            val navBar = metrics.windowInsets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            val edge = if (navBar > 0 && bottom == 0) navBar else homeGestureHeight
+            if (home != null) add("Home", "Button", Rect().also(home::getBoundsInScreen))
+            else if (edge > 0) add("Bottom edge Home gesture", "SwipeUpGesture",
+                Rect(screen.centerX() - screen.width()/8, screen.bottom - edge, screen.centerX() + screen.width()/8, screen.bottom))
         }
         val surface = when {
             shade != null -> "Quick Settings and notification shade"
             app?.packageName?.toString() == ownPackage -> "Saathi"
             homePackage != null && app?.packageName?.toString() == homePackage -> "Home launcher"
-            else -> "Outside Settings"
+            else -> "System navigation"
         }
-        return Observation(shade?.windowId ?: app?.windowId ?: -1,
-            Screen(listOf(surface), controls, false, "navigation"), bounds)
+        return Observation(system?.windowId ?: app?.windowId ?: -1,
+            Screen(listOf(surface), controls, drawerBounds != null, "navigation"), bounds, drawerBounds)
     }
 }

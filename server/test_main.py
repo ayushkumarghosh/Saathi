@@ -9,6 +9,15 @@ class AdviceTests(unittest.TestCase):
         self.screen = Screen(headings=["Settings"], scrollable=False, controls=[
             Control(id="c0", label="Example", role="Button", actionable=True)])
 
+    def test_sign_in_is_a_validated_tap(self):
+        entry = Advice(kind="sign_in", targetId="c0", gesture="tap", message="Tap to sign in privately.")
+        self.assertEqual(checked(entry, self.screen), entry)
+        for changes in ({"targetId": None}, {"targetId": "c99"}, {"gesture": "swipe_down"}):
+            with self.subTest(changes=changes), self.assertRaises(HTTPException):
+                checked(entry.model_copy(update=changes), self.screen)
+        with self.assertRaises(HTTPException):
+            checked(entry, self.screen.model_copy(update={"surface": "navigation"}))
+
     def test_only_visible_actionable_targets(self):
         advice = Advice(kind="highlight", targetId="c0", message="Tap Example.", gesture="tap")
         self.assertEqual(checked(advice, self.screen), advice)
@@ -39,3 +48,25 @@ class AdviceTests(unittest.TestCase):
         self.screen.controls *= 2
         with self.assertRaises(ValidationError):
             Turn(goal="Change a setting", screen=self.screen)
+
+    def test_scroll_at_list_boundary(self):
+        self.screen.scrollable = True
+        self.screen.scrollGestures = ["swipe_down"]
+        advice = Advice(kind="scroll", targetId=None, message="Swipe down.", gesture="swipe_down")
+        self.assertEqual(checked(advice, self.screen), advice)
+        with self.assertRaises(HTTPException):
+            checked(advice.model_copy(update={"gesture": "swipe_up"}), self.screen)
+        self.screen.scrollGestures = []
+        with self.assertRaises(HTTPException):
+            checked(advice, self.screen)
+
+    def test_cross_app_and_home_gesture(self):
+        turn = Turn.model_validate({"goal": "Find the stopwatch", "screen": {
+            **self.screen.model_dump(), "surface": "app"}})
+        self.assertEqual(turn.screen.surface, "app")
+        home = Screen(surface="navigation", headings=["Saathi"], controls=[
+            Control(id="c0", label="Home", role="SwipeUpGesture", actionable=True)], scrollable=False)
+        swipe = Advice(kind="highlight", targetId="c0", message="Swipe up to go Home.", gesture="swipe_up")
+        self.assertEqual(checked(swipe, home), swipe)
+        with self.assertRaises(HTTPException):
+            checked(swipe.model_copy(update={"gesture": "tap"}), home)

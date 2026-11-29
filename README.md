@@ -1,6 +1,6 @@
-# Saathi · Android Settings pilot
+# Saathi · Android guidance pilot
 
-Type a goal in English and follow the model's first suggestion to reach Settings. Saathi reads available system gestures and controls before entering Settings and accessibility labels inside Settings. A touch-through outline marks the current suggestion. Only the user navigates, taps, scrolls, and changes settings.
+Type an Android task in English, such as “Find the stopwatch in Clock.” Saathi guides you from its own screen through the launcher and into apps or Settings. It suggests one step based on the current accessibility tree. A touch-through outline marks where to act. The instruction card beside it demonstrates taps and swipes. Only the user navigates, taps, scrolls, and makes changes.
 
 ## Run locally
 
@@ -22,17 +22,21 @@ Requires JDK 17, Android SDK platform 36, Python 3.12+, and an Android 11+ devic
    .\gradlew.bat :app:installDebug
    ```
 
-4. Open Saathi. Tap **Open Accessibility settings**, enable **Saathi guidance**, and return. Enter a goal and select **Agree and start guide**. The first model-generated suggestion appears over Saathi. Follow it and wait for fresh advice as the screen changes. Answer a clarification in the guide panel, use **Retry** if the server is unavailable, or select **Stop** at any time. Leaving Settings ends an active guide.
+4. Open Saathi. Tap **Open Accessibility settings**, enable **Saathi guidance**, and return. Enter a goal and select **Agree and start guide**. Follow the suggestion and wait for fresh advice as the screen changes. Answer a clarification in the guide panel, use **Retry** if the server is unavailable, or select **Stop** at any time. An active guide follows you when you switch apps.
 
 The pilot server is local and unauthenticated. The USB/emulator reverse tunnel keeps it on loopback. Reconnect the tunnel after unplugging the phone. Once testing is finished, stop the server, disable Saathi guidance, and run `adb reverse --remove tcp:8765`.
 
 ## How a step works
 
-Before Settings opens, the Android client reports a small set of observed system navigation controls. These can include the visible status-bar gesture area, public Quick Settings footer identifiers, and a visible Settings shortcut on the default launcher. Notification text, tile values, other app contents and the launcher app inventory are excluded. The same model endpoint selects and explains each step on both sides of the transition; an offline request offers Retry.
+When a task requires signing in, the model can mark a visible sign-in button for a private handoff. Saathi pauses screen observations as soon as it highlights that button. Choose your account and finish signing in yourself. The **Move** button repositions the paused guide if it covers a control. Return to the original app and tap **Resume** to continue your goal from the screen you reached. You can also cancel sign-in and resume there.
 
-Android identifies the system Settings package at runtime. For each settled screen, it sends the typed goal, recent suggestions and replies, visible headings, and labeled controls with temporary IDs to FastAPI. The server calls the OpenAI Responses API with structured output and `store=False`. Neither the server nor client writes conversation content to disk. OpenAI account data controls apply to API processing. Some Settings labels may contain personal information. The pilot omits summary fields and editable values and stops on recognized private pages, password fields, and exposed sensitive nodes. These checks depend on the information the device provides.
+On navigation screens, Android reports available system gesture areas, Quick Settings footer controls and visible launcher shortcuts. Saathi matches shortcut labels against installed launcher activities locally. The request excludes the installed app inventory, notification shade messages, and tile values.
 
-The model can suggest a highlight or scroll, ask a question, offer information, or indicate completion. The Kotlin client rechecks the active window, current controls and bounds before drawing. Coordinates and screenshots stay off the network. Different manufacturers expose different labels, and an unexposed control cannot be highlighted. The current pilot supports the default display and English Settings. It requires an online server for suggestions.
+For each settled app screen, Android sends the goal, recent guidance, the latest clarification, visible headings and labeled controls with temporary IDs to FastAPI. The server calls the OpenAI Responses API with structured output and `store=False`. Neither the server nor client writes conversation content to disk. OpenAI account data controls apply to API processing. Screen titles and control labels can contain personal information. The pilot omits summary fields and editable values. Android checks for private screen titles, headings, password fields and sensitive accessibility nodes locally before preparing a request. These checks depend on the information the device provides.
+
+On a recognized private screen, Saathi clears its highlight, keeps your goal and pauses screen reading. Finish the step yourself, leave the private screen and tap **Done**. Saathi checks the foreground screen locally when you tap. If it is still private or unavailable, the guide stays paused. Use **Move** to reposition the panel or **Stop** to end the session.
+
+The model can suggest a highlight or scroll, ask a question, offer information, or indicate completion. The Kotlin client rechecks the active window, current controls and bounds before drawing. Coordinates and screenshots stay off the network. Apps and manufacturers expose different labels, and an unexposed control cannot be highlighted. The pilot supports the default display and English guidance. Android's reduced-motion setting turns the animated hand into a still illustration.
 
 ## Verify
 
@@ -43,4 +47,6 @@ The model can suggest a highlight or scroll, ask a question, offer information, 
 
 To compare models with the production prompt on synthetic screens, run `.\.venv\Scripts\python -m server.evaluate_models`. This makes paid API calls and prints action/target matches, observed latency and estimated standard API cost.
 
-For a pilot trial, choose five low-risk tasks after freezing the prompt. Record the start screen, whether each suggestion helped, and whether the user finished unaided. Also try a wrong turn, an ambiguous request, moving to another screen during a pending response, leaving Settings, and stopping while waiting. Check that a visible outline tracks its control, clears on an unknown screen, and lets the user's tap through. The pilot target is four of five tasks completed with zero stale highlights or assistant-performed device actions.
+For a pilot trial, choose five low-risk tasks after freezing the prompt. Record the start screen, whether each suggestion helped, and whether the user finished unaided. Also try a wrong turn, an ambiguous request, switching apps during a pending response, and stopping while waiting. Check that the outline clears on an unreadable screen and guidance resumes on a readable app. Confirm the animated hand stays in its card and the highlight lets the user's tap through. The pilot target is four of five tasks completed with zero stale highlights or assistant-performed device actions.
+
+The [Stage 2 pilot report](docs/stage-2-pilot.md) records the earlier Settings-only build's five wrong-turn trials, three pending-reply checks, and a scorecard for the physical-phone trial.

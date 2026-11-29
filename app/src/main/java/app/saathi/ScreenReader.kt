@@ -1,12 +1,15 @@
 package app.saathi
 
 import android.graphics.Rect
+import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import app.saathi.guide.Control
+import app.saathi.guide.Gesture
 import app.saathi.guide.Screen
 
 internal data class Observation(val windowId: Int, val screen: Screen, val bounds: Map<String, Rect>,
-                                val scrollBounds: Rect? = null)
+                                val scrollBounds: Rect? = null, val originPackage: String? = null)
 
 /** Extract a bounded semantic description. Keep the geometry local to this device. */
 internal object ScreenReader {
@@ -17,6 +20,12 @@ internal object ScreenReader {
         RegexOption.IGNORE_CASE
     )
     private val privateLabel = Regex("""@|(?:\d[ -]?){6,}|(?:[0-9a-fA-F]{2}:){3}""")
+    private val accountPrompt = Regex(
+        """\b(?:choose|select|pick|use) (?:an? |your |another )?account\b|\b(?:one.time|verification) code\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val credentialHint = Regex("""user.?name|e.?mail|password|passcode|verification|one.?time|\botp\b""",
+        RegexOption.IGNORE_CASE)
 
     private fun textOf(node: AccessibilityNodeInfo): String {
         if (node.isPassword || node.isEditable) return ""
@@ -26,33 +35,84 @@ internal object ScreenReader {
         return value.takeIf { it.length in 1..120 && !privateLabel.containsMatchIn(it) }.orEmpty()
     }
 
-    fun read(root: AccessibilityNodeInfo, windowTitle: String, viewport: Rect): Observation? {
-        if (privatePage.containsMatchIn(windowTitle)) return null
+    private fun scrollGestures(node: AccessibilityNodeInfo): List<Gesture>? {
+        val actions = node.actionList
+        val directions = buildList {
+            // Android names the movement of the content viewport. Saathi draws the finger.
+            if (AccessibilityAction.ACTION_SCROLL_DOWN in actions) add(Gesture.swipe_up)
+            if (AccessibilityAction.ACTION_SCROLL_UP in actions) add(Gesture.swipe_down)
+            if (AccessibilityAction.ACTION_SCROLL_RIGHT in actions) add(Gesture.swipe_left)
+            if (AccessibilityAction.ACTION_SCROLL_LEFT in actions) add(Gesture.swipe_right)
+        }
+        if (directions.isNotEmpty()) return directions
+        val vertical = node.className == "android.widget.ScrollView" ||
+            node.className == "android.widget.ListView" || node.collectionInfo?.columnCount == 1
+        if (!vertical) return null
+        return buildList {
+            if (AccessibilityAction.ACTION_SCROLL_FORWARD in actions) add(Gesture.swipe_up)
+            if (AccessibilityAction.ACTION_SCROLL_BACKWARD in actions) add(Gesture.swipe_down)
+        }
+    }
+
+    private fun canObserve(root: AccessibilityNodeInfo, windowTitle: String, resumingSignIn: Boolean): Boolean {
+        if (privatePage.containsMatchIn(windowTitle)) return false
+        val needsPageTitle = windowTitle.isBlank() || windowTitle.equals("Settings", ignoreCase = true)
+        var visited = 0
+        fun allowed(node: AccessibilityNodeInfo, insideControl: Boolean, depth: Int): Boolean {
+            if (!node.isVisibleToUser) return true
+            if (depth > 30 || ++visited > 650 || node.isPassword ||
+                (android.os.Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) return false
+            if (node.isEditable) {
+                if (!resumingSignIn) return true
+                val variation = node.inputType and InputType.TYPE_MASK_VARIATION
+                val email = (node.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+                    variation in setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
+                return !email && !credentialHint.containsMatchIn(node.hintText ?: "") &&
+                    !credentialHint.containsMatchIn(node.viewIdResourceName.orEmpty().substringAfterLast('/'))
+            }
+            val control = insideControl || (node.isEnabled && (node.isClickable || node.isCheckable ||
+                node.className?.toString()?.substringAfterLast('.') == "SeekBar"))
+            val pageTitle = node.isHeading || (needsPageTitle && !control) ||
+                node.viewIdResourceName.orEmpty().contains("toolbar", ignoreCase = true)
+            if (pageTitle || resumingSignIn) {
+                val label = textOf(node)
+                if ((pageTitle && privatePage.containsMatchIn(label)) ||
+                    (resumingSignIn && accountPrompt.containsMatchIn(label))) return false
+            }
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                if (!allowed(child, control, depth + 1)) return false
+            }
+            return true
+        }
+        return allowed(root, false, 0)
+    }
+
+    fun read(root: AccessibilityNodeInfo, windowTitle: String, viewport: Rect, surface: String,
+             resumingSignIn: Boolean = false): Observation? {
+        // Classify locally before building any model input, including when the user presses Done.
+        if (!canObserve(root, windowTitle, resumingSignIn)) return null
         val headings = linkedSetOf<String>()
         if (windowTitle.length in 1..120 && !privateLabel.containsMatchIn(windowTitle)) headings.add(windowTitle)
-        val needsPageTitle = windowTitle.isBlank() || windowTitle.equals("Settings", ignoreCase = true)
         val controls = mutableListOf<Control>()
         val bounds = mutableMapOf<String, Rect>()
         var visited = 0
         var privateScreen = false
-        var scrollBounds: Rect? = null
-        var scrollArea = 0L
+        val scrollRegions = mutableListOf<Pair<Rect, List<Gesture>?>>()
 
         // Clickable Settings rows often hold their label in a non-clickable child.
         fun visit(node: AccessibilityNodeInfo, ownerLabels: MutableList<String>? = null, depth: Int = 0) {
-            if (!node.isVisibleToUser || depth > 30 || ++visited > 650) return
-            if (node.isPassword || node.isEditable || (android.os.Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) {
+            if (privateScreen || !node.isVisibleToUser || depth > 30 || ++visited > 650) return
+            if (node.isPassword || (android.os.Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) {
                 privateScreen = true
                 return
             }
+            // An ordinary search box is common on app home screens. Never read its value or children.
+            if (node.isEditable) return
             if (node.isScrollable) {
                 val visible = Rect().also(node::getBoundsInScreen)
                 if (visible.intersect(viewport)) {
-                    val area = visible.width().toLong() * visible.height()
-                    if (area > scrollArea) {
-                        scrollArea = area
-                        scrollBounds = visible
-                    }
+                    scrollRegions += visible to scrollGestures(node)
                 }
             }
             val role = node.className?.toString().orEmpty().substringAfterLast('.').take(48)
@@ -61,10 +121,7 @@ internal object ScreenReader {
             val label = textOf(node)
             if (label.isNotEmpty()) {
                 if (labels != null) labels.add(label)
-                else if (headings.size < 16) headings.add(label)
-                val pageTitle = node.viewIdResourceName.orEmpty().contains("toolbar", ignoreCase = true) ||
-                    (needsPageTitle && (node.isHeading || labels == null))
-                if (pageTitle && privatePage.containsMatchIn(label)) privateScreen = true
+                else if (headings.size < 16 && (surface == "settings" || node.isHeading)) headings.add(label)
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, labels, depth + 1) }
             if (!actionable || controls.size >= 64) return
@@ -83,6 +140,14 @@ internal object ScreenReader {
         }
         visit(root)
         if (privateScreen || visited > 650) return null
-        return Observation(root.windowId, Screen(headings.toList(), controls, scrollBounds != null), bounds, scrollBounds)
+        val scrollBounds = scrollRegions.maxByOrNull { (r, _) -> r.width().toLong() * r.height() }?.first
+        // A collapsing header and its child list can scroll in different directions
+        // at the same touch point. Both contribute to what the user's swipe can do.
+        val directions = scrollBounds?.let { region ->
+            val atCue = scrollRegions.filter { (r, _) -> r.contains(region.centerX(), region.centerY()) }
+            if (atCue.any { it.second == null }) null else atCue.flatMap { it.second.orEmpty() }.distinct()
+        }
+        return Observation(root.windowId, Screen(headings.toList(), controls, scrollBounds != null,
+            surface = surface, scrollGestures = directions), bounds, scrollBounds, root.packageName?.toString())
     }
 }

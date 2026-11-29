@@ -1,3 +1,3 @@
 <resources>
-    <string name="service_description">During a guide, Saathi reads available system navigation controls and visible Settings controls to suggest your next step. You make every tap and swipe.</string>
+    <string name="service_description">During a guide, Saathi reads visible controls in apps, the launcher and Settings to suggest your next step. You make every tap and swipe.</string>
 </resources>

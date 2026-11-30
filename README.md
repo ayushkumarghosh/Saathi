@@ -2,6 +2,8 @@
 
 Saathi helps people find their way around an Android phone, one tap at a time. Someone who wants to time a walk can ask “Find the stopwatch in Clock” in English or “घड़ी में स्टॉपवॉच ढूँढो” in Hindi. Saathi highlights the next control, shows how to tap or swipe, and can read the instruction aloud. The person holding the phone makes each choice.
 
+**[Try the live Saathi demo on Vercel](https://saathi-guide-preview.vercel.app/?_vercel_share=B6XQO2G0Rbi5ju0kyRQeS6IgVxczCsDG)**
+
 ## Who it helps
 
 - **For someone new to smartphones**, a spoken or typed goal is enough to start. They can describe what they want in everyday language, follow the highlight and practice the action themselves.

@@ -17,7 +17,7 @@ internal class GestureCue(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val mint = Color.rgb(69, 225, 191)
+    private val mint = Color.rgb(218, 177, 243)
     private val hand = Path().apply {
         moveTo(-3f, 1f)
         cubicTo(-3f, -3f, 3f, -3f, 3f, 1f)
@@ -72,7 +72,7 @@ internal class GestureCue(context: Context) : View(context) {
         canvas.drawPath(hand, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f
-        paint.color = Color.rgb(8, 102, 86)
+        paint.color = Color.rgb(89, 54, 110)
         canvas.drawPath(hand, paint)
         canvas.restore()
         if (animate && isShown) postInvalidateOnAnimation()

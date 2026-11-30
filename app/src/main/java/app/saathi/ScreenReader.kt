@@ -10,14 +10,14 @@ import app.saathi.guide.Gesture
 import app.saathi.guide.Screen
 
 internal data class Observation(val windowId: Int, val screen: Screen, val bounds: Map<String, Rect>,
-                                val scrollBounds: Rect? = null, val originPackage: String? = null)
+                                val scrollBounds: Rect? = null, val originPackage: String? = null, val imageMasks: List<Rect>? = null)
 
 /** Extract a bounded semantic description. Keep the geometry local to this device. */
 internal object ScreenReader {
     private val privatePage = Regex(
         "password|passcode|credential|fingerprint|face unlock|screen lock|accounts?\\b|payment|wallet|" +
             "wi.fi|^internet$|bluetooth|security|privacy|notification history|personal (info|data)|" +
-            "emergency information|developer options|reset options|sim cards?",
+            "emergency information|developer options|reset options|sim cards?|पासवर्ड|पासकोड|फ़िंगरप्रिंट|फिंगरप्रिंट|स्क्रीन लॉक|भुगतान|वॉलेट|वाई.?फ़ाई|^इंटरनेट$|ब्लूटूथ|गोपनीयता",
         RegexOption.IGNORE_CASE
     )
     private val privateLabel = Regex("""@|(?:\d[ -]?){6,}|(?:[0-9a-fA-F]{2}:){3}""")
@@ -90,8 +90,10 @@ internal object ScreenReader {
         }
     }
 
+    fun isPrivateTitle(title: CharSequence?) = privatePage.containsMatchIn(title?.trim() ?: "")
+
     private fun canObserve(root: AccessibilityNodeInfo, windowTitle: String, resumingSignIn: Boolean): Boolean {
-        if (privatePage.containsMatchIn(windowTitle)) return false
+        if (isPrivateTitle(windowTitle)) return false
         val needsPageTitle = windowTitle.isBlank() || windowTitle.equals("Settings", ignoreCase = true)
         var visited = 0
         fun allowed(node: AccessibilityNodeInfo, insideControl: Boolean, depth: Int): Boolean {
@@ -125,6 +127,8 @@ internal object ScreenReader {
         if (windowTitle.length in 1..120 && !privateLabel.containsMatchIn(windowTitle)) headings.add(windowTitle)
         val controls = mutableListOf<Control>()
         val bounds = mutableMapOf<String, Rect>()
+        val masks = mutableListOf<Rect>()
+        var allowImage = true
         var visited = 0
         var privateScreen = false
         val scrollRegions = mutableListOf<Pair<Rect, List<Gesture>?>>()
@@ -135,6 +139,13 @@ internal object ScreenReader {
             if (node.isPassword || (android.os.Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) {
                 privateScreen = true
                 return
+            }
+            val viewId = node.viewIdResourceName.orEmpty().substringAfterLast('/')
+            if (node.isField || viewId.contains("summary", true) || viewId.contains("value", true) ||
+                privateLabel.containsMatchIn(node.text ?: "") || privateLabel.containsMatchIn(node.contentDescription ?: "")) {
+                val mask = Rect().also(node::getBoundsInScreen)
+                if (mask.isEmpty || (node.isField && credentialField(node))) allowImage = false
+                else masks.add(mask)
             }
             if (node.isField) {
                 // Field text, content descriptions, state descriptions and descendants can include the value.
@@ -188,6 +199,6 @@ internal object ScreenReader {
             if (atCue.any { it.second == null }) null else atCue.flatMap { it.second.orEmpty() }.distinct()
         }
         return Observation(root.windowId, Screen(headings.toList(), controls, scrollBounds != null,
-            surface = surface, scrollGestures = directions), bounds, scrollBounds, root.packageName?.toString())
+            surface = surface, scrollGestures = directions), bounds, scrollBounds, root.packageName?.toString(), masks.takeIf { allowImage })
     }
 }

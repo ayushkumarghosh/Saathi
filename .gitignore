@@ -1,9 +1,7 @@
 .env
-.venv/
 .gradle/
 .kotlin/
 **/build/
 local.properties
 .idea/
-__pycache__/
 *.iml

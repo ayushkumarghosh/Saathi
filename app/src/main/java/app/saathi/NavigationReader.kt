@@ -51,21 +51,28 @@ internal object NavigationReader {
         } else if (system == null && app != null && app.packageName?.toString() == homePackage) {
             // Match visible shortcuts locally. Exclude widgets, search text and app suggestions' descriptions.
             var count = 0
+            var onWorkspace = false
             fun visit(node: AccessibilityNodeInfo, depth: Int) {
                 if (++count > 650 || depth > 30 || !node.isVisibleToUser || node.isEditable || node.isPassword ||
                     node.packageName?.toString() != homePackage || node.className?.endsWith("AppWidgetHostView") == true) return
                 val box = Rect().also(node::getBoundsInScreen)
+                val id = node.viewIdResourceName?.substringAfterLast('/')
+                if (id == "workspace" || id == "hotseat" ||
+                    (homePackage == "com.sec.android.app.launcher" && id in setOf("hotseat_container", "hotseat_cell_layout"))) {
+                    onWorkspace = true
+                }
                 val label = listOf(node.text, node.contentDescription).mapNotNull { it?.toString() }
                     .firstOrNull { it in launcherLabels }
                 if (node.isEnabled && node.isClickable && label != null) add(label, "App shortcut", box)
-                if (node.viewIdResourceName?.substringAfterLast('/') == "workspace") {
-                    add("Home screen app drawer gesture", "SwipeUpGesture", Rect(box.centerX() - box.width()/8,
-                        box.centerY(), box.centerX() + box.width()/8, box.centerY() + box.height()/10))
-                }
                 for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, depth + 1) }
                 if (node.isScrollable && box.intersect(screen) && drawerBounds == null) drawerBounds = box
             }
             visit(app, 0)
+            if (onWorkspace) {
+                add("Swipe up on the Home screen to open the apps menu (app drawer)", "SwipeUpGesture",
+                    Rect(screen.centerX() - screen.width()/8, screen.centerY(),
+                        screen.centerX() + screen.width()/8, screen.centerY() + screen.height()/9))
+            }
         } else if (system == null && app?.packageName?.toString() == ownPackage) {
             val home = windows.asSequence().filter { it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
                 .mapNotNull { it.root }.filter { it.packageName?.toString() == "com.android.systemui" }
@@ -73,7 +80,8 @@ internal object NavigationReader {
                 .firstOrNull { it.isClickable && it.isVisibleToUser }
             val bottom = metrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom
             val navBar = metrics.windowInsets.getInsets(WindowInsets.Type.navigationBars()).bottom
-            val edge = if (navBar > 0 && bottom == 0) navBar else homeGestureHeight
+            val gestureInset = metrics.windowInsets.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom
+            val edge = if (bottom == 0) maxOf(navBar, gestureInset, homeGestureHeight) else homeGestureHeight
             if (home != null) add("Home", "Button", Rect().also(home::getBoundsInScreen))
             else if (edge > 0) add("Bottom edge Home gesture", "SwipeUpGesture",
                 Rect(screen.centerX() - screen.width()/8, screen.bottom - edge, screen.centerX() + screen.width()/8, screen.bottom))
@@ -85,6 +93,7 @@ internal object NavigationReader {
             else -> "System navigation"
         }
         return Observation(system?.windowId ?: app?.windowId ?: -1,
-            Screen(listOf(surface), controls, drawerBounds != null, "navigation"), bounds, drawerBounds)
+            Screen(listOf(surface), controls, drawerBounds != null, "navigation"), bounds, drawerBounds,
+            (system ?: app)?.packageName?.toString())
     }
 }

@@ -1,18 +1,52 @@
-# Saathi · Android guidance pilot
+# Saathi
 
-Choose English or हिन्दी, then speak or type an Android task, such as “Find the stopwatch in Clock.” Saathi guides you from its own screen through the launcher and into apps or Settings. It suggests one step based on the current accessibility tree. A touch-through outline marks where to act. The instruction card beside it demonstrates taps and swipes. Only the user navigates, taps, scrolls, and makes changes.
+Saathi helps people find their way around an Android phone, one tap at a time. Someone who wants to time a walk can ask “Find the stopwatch in Clock” in English or “घड़ी में स्टॉपवॉच ढूँढो” in Hindi. Saathi highlights the next control, shows how to tap or swipe, and can read the instruction aloud. The person holding the phone makes each choice.
+
+## Who it helps
+
+- **For someone new to smartphones**, a spoken or typed goal is enough to start. They can describe what they want in everyday language, follow the highlight and practice the action themselves.
+- **For an older adult who finds a busy screen or a long set of instructions hard to follow**, Saathi gives one instruction at a time. They can replay it, read the card, or move it aside to see the screen underneath.
+- **When someone takes a different turn**, the guide looks at the screen they reached. They can ask a question or choose **I’m stuck** without starting the task over.
+
+## Try the browser demo with Docker
+
+With Docker Engine running and Docker Compose installed, run this command from the repository root.
+
+```sh
+docker compose up --build
+```
+
+Open [Saathi at localhost:3000](http://localhost:3000/). Choose **English** or **हिन्दी** inside the simulated phone. Select **Type instead**, enter the stopwatch goal above, and choose **Start guide**. Follow the highlighted controls yourself. You can also use the microphone if you grant browser permission.
+
+**Compose launches only the browser demo.** It serves a simulated Nexus 6P running Android 7.1.2 in your browser. The first build downloads the pinned simulator and applies Saathi’s integration patches. After the build, the main screen opens without an API key or a `.env` file. Live guidance and cloud voice use the hosted Saathi service and require internet access. The native app runs separately on a phone or Android emulator.
+
+Press Ctrl+C to stop the demo and run `docker compose down` to remove the container. If port 3000 is occupied, copy `.env.example` to `.env` at the repository root and change `SAATHI_DEMO_PORT`. Open localhost on the port you chose. For setup without Docker and browser tests, see the [demo README](demo/README.md).
 
 ## Run the Android app
 
-The app uses the Saathi Demo backend at `https://saathi-demo-api.vercel.app` over HTTPS. The deployment supplies the OpenAI key and pays for requests. The phone needs internet access during guidance.
+1. Install JDK 17 and Android SDK Platform 36. In Android Studio, open this repository’s root directory (the one containing `settings.gradle.kts`), select JDK 17 for Gradle and let the project sync.
+2. Start an Android 11 or newer emulator in Device Manager, or connect an Android 11+ phone with USB debugging enabled and accept the debugging prompt. When using the command line, `adb devices` should list the target as `device`.
+3. Select the **app** run configuration and your device in Android Studio, then click **Run**. To install from the repository root with the Gradle wrapper instead, use the command for your platform.
 
-1. Connect an Android 11+ device or emulator with USB debugging enabled. From this project, use JDK 17 and Android SDK platform 36 to install the debug build.
+   | Platform | Install the debug app |
+   | --- | --- |
+   | Windows PowerShell | `.\gradlew.bat :app:installDebug` |
+   | macOS or Linux | `sh ./gradlew :app:installDebug` |
 
-   ```powershell
-   .\gradlew.bat :app:installDebug
-   ```
+4. Open **Saathi** on the device, choose your language, and enable **Saathi guidance** in Android’s Accessibility settings. Return to Saathi. Choose **Type instead** or grant microphone permission and speak your goal. The device needs internet access for live guidance. The hosted service supplies the API credentials.
 
-2. Open Saathi, choose your language, and enable **Saathi guidance** in Accessibility settings. Return to the app. Tap the microphone to speak your goal or choose **Type instead**. The welcome screen lets you turn hands-free listening off and choose your narration voice.
+## Architecture
+
+| Component | Responsibility |
+| --- | --- |
+| `app/` · Kotlin and Jetpack Compose | Presents onboarding and voice controls. An Android accessibility service reads the active window, assigns temporary IDs to visible controls, and verifies the target before drawing a touch-through highlight. |
+| `guide/` · Kotlin | Holds the guidance rules for interpreting a suggested step, tracking progress and handling follow-up replies or interruptions. Its JVM tests exercise those rules independently of a device. |
+| `demo/` · JavaScript, HTML and CSS | Runs Saathi inside the Android Time Machine browser simulator. Its screen reader gets labels and positions from the simulated phone’s web page. The Docker image serves the exported site with Nginx. |
+| Hosted Saathi API · FastAPI on Vercel | Both clients send the goal and current screen context over HTTPS. The service calls OpenAI to plan a route and select the next step. For hands-free voice, it negotiates a WebRTC connection and the client exchanges audio directly with OpenAI. |
+
+For the stopwatch example, the planner can propose a route through Clock. On each new screen the client sends the available controls. The service suggests a target, the client checks that it is still present, and the user taps it. If a different screen opens, the next step uses that screen.
+
+**Screen sharing and privacy.** Saathi omits editable field values from the labels it sends and pauses on recognized private screens. Screenshot sharing starts enabled in the demo and on supported Android devices (Android 14+). It can be switched off in **Voice & privacy**. Visible titles, labels and images may contain personal information.
 
 ## Speaking and asking questions
 

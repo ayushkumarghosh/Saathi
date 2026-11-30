@@ -1,0 +1,14 @@
+diff --git a/versions/7.1.2/ng-gboard.js b/versions/7.1.2/ng-gboard.js
+index 903291d0..d8c72c70 100644
+--- a/versions/7.1.2/ng-gboard.js
++++ b/versions/7.1.2/ng-gboard.js
+@@ -14,6 +14,9 @@
+     return rows ? {...base,rows} : base;
+   };
+   const eligible = el => el?.matches?.('input,textarea') && !el.disabled && !el.readOnly && el.closest('#viewport,#overlay-root') &&
++    // The simulated keyboard has no Hindi layout. Keep the device IME and its
++    // composition/paste handling available to both Saathi editors in Hindi.
++    !(el.matches('textarea:lang(hi)') && el.closest('[data-saathi-app],[data-saathi-overlay]')) &&
+     (el.tagName === 'TEXTAREA' || ['text','search','email','url','password','tel','number'].includes(el.type));
+   const numeric = () => ['tel','number'].includes(field?.type) || /numeric|decimal/.test(field?.dataset.ngInputmode || '');
+   const secret = () => field?.type === 'password';

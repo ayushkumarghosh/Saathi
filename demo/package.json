@@ -1,0 +1,14 @@
+{
+  "name": "saathi-demo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "setup": "python setup_demo.py",
+    "start": "python site.py",
+    "build": "python setup_demo.py && python site.py --export",
+    "test:browser": "node tests/simulator.cjs && node tests/guide.cjs && node tests/hindi.cjs && node tests/reader-voice.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
+}

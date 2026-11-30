@@ -1,0 +1,136 @@
+diff --git a/versions/7.1.2/index.html b/versions/7.1.2/index.html
+index e2413d9e67328f7d1b17f8999a14d5a4b7cd1130..bb773946173099df52fd9ef67dce2b76540b0c05 100644
+--- a/versions/7.1.2/index.html
++++ b/versions/7.1.2/index.html
+@@ -355,6 +355,18 @@
+   <script defer src="ng-calendar-prefs.js?v=1"></script>
+   <script defer src="ng-settings-effects.js?v=1"></script>
+   <link rel="stylesheet" href="ng-calendar-prefs.css?v=1">
++  <script>
++    if (new URLSearchParams(location.search).get('embed') === 'saathi') {
++      document.documentElement.classList.add('saathi-embed');
++    }
++  </script>
++  <link rel="stylesheet" href="saathi-embed.css">
++  <link rel="stylesheet" href="../../../saathi/guide.css">
++  <script defer src="../../../saathi/config.js"></script>
++  <script defer src="../../../saathi/reader.js"></script>
++  <script defer src="../../../saathi/voice.js"></script>
++  <script defer src="../../../saathi/simulator.js"></script>
++  <script defer src="../../../saathi/guide.js"></script>
+ </head>
+ <body>
+   <div class="page-shell">
+diff --git a/versions/7.1.2/ng-core.js b/versions/7.1.2/ng-core.js
+index 1438f83908effd07632bc28f43c195fe99f66da5..bcd04619ee7d9847e5ad6a33108e1ff40c943fdb 100644
+--- a/versions/7.1.2/ng-core.js
++++ b/versions/7.1.2/ng-core.js
+@@ -16,7 +16,9 @@
+   // ---- The module registry and the screens ----
+   // Each user of the phone (ng-users.js, when it exists) has a saved phone of its own; the owner keeps the original key.
+   const USER = (() => { try { return sessionStorage.getItem('ng-user') || 'owner'; } catch { return 'owner'; } })();
+-  const STORE = `android-time-machine-ng-v1${USER === 'owner' ? '' : `-${USER}`}`;
++  const originalStore = `android-time-machine-ng-v1${USER === 'owner' ? '' : `-${USER}`}`;
++  const demo = document.documentElement.classList.contains('saathi-embed');
++  const STORE = originalStore + (demo ? '-saathi' : '');
+   const modules = {};
+   // Modules add their saved fields here (NG.defaults.contacts = [...]) and their upgrades of older saves.
+   const defaults = {settings: {}};
+@@ -56,6 +58,7 @@
+     daydream: ['Screen saver', 'DreamManagerService · DeskClock, BasicDreams, Photos'], 'emergency-info': ['Emergency information', 'EmergencyInfo.apk'],
+     'print-preview': ['Print', 'PrintSpooler.apk · PrintActivity'], platlogo: ['Android 7.1.2', 'framework-res.apk · PlatLogoActivity'], neko: ['Android Neko', 'EasterEgg.apk · NekoLand'], help: ['Help & feedback', 'PrebuiltGmsCore.apk · GoogleHelp']
+   };
++  if (demo) SCREENS.saathi = ['Saathi', 'Saathi Demo'];
+   const SYSTEM = ['home', 'lock', 'statusbar', 'navbar', 'shade', 'power', 'recents', 'volume', 'drawer', 'widgets', 'now'];
+ 
+   const i18n = window.AndroidI18n;
+@@ -389,6 +392,15 @@
+ 
+   // ---- Start ----
+   function start() {
++    if (demo) {
++      try {
++        const previous = localStorage.getItem(originalStore);
++        if (previous && !localStorage.getItem(STORE) && !localStorage.getItem(STORE + ':imported')) {
++          localStorage.setItem(STORE, previous);
++        }
++        localStorage.setItem(STORE + ':imported', '1');
++      } catch { /* The simulator also works with in-memory state. */ }
++    }
+     data = AndroidState.load(STORE, defaults, saved => ({...clone(defaults), ...saved, settings: {...defaults.settings, ...saved.settings}}), upgrades);
+     AndroidState.onProblem(problem => setTimeout(() => toast(t({unreadable: 'The saved data could not be read, so the phone started fresh. A copy of it was kept.', repaired: 'Some saved data was damaged and has been reset.', upgrade: 'Your saved data was kept, but part of it could not be updated.', unsaved: 'Changes can’t be saved: this browser’s storage is full or turned off.'}[problem.kind])), 1200));
+     for (const mod of Object.values(modules)) mod.init?.(c);
+@@ -465,8 +477,18 @@
+     }, 1000);
+ 
+     i18n.translateDOM(document.body);
+-    render();
+-    modules.boot?.cold?.(c);
++    if (demo && modules.saathi) {
++      if (ui.view === 'lock') {
++        ui.beforeLock = {view: 'saathi', sub: ''};
++        ui.recent = ['saathi'];
++        render();
++      } else {
++        open('saathi');
++      }
++    } else {
++      render();
++      modules.boot?.cold?.(c);
++    }
+   }
+   document.addEventListener('DOMContentLoaded', start);
+ })();
+diff --git a/versions/7.1.2/ng-launcher.js b/versions/7.1.2/ng-launcher.js
+index e01918e63ccf17a5b6c0740e4100c8998009a425..1be6d13296d94c49f9455008a331d0d5a0905d63 100644
+--- a/versions/7.1.2/ng-launcher.js
++++ b/versions/7.1.2/ng-launcher.js
+@@ -72,6 +72,11 @@
+   const home = c => {
+     const h = c.data.home || (c.data.home = fromLayout());
+     if (!c.data.clockWidget) { c.data.clockWidget = true; addClock(h); c.save(); }
++    if (NG.appsData.saathi && !c.data.saathiShortcutAdded) {
++      window.SaathiLauncher.placeShortcut(h.pages);
++      c.data.saathiShortcutAdded = true;
++      c.save();
++    }
+     return h;
+   };
+ 
+diff --git a/versions/7.1.2/ng-power.js b/versions/7.1.2/ng-power.js
+index d54e7ab72a2eb3f673e4f29df521999035500d85..2e14f1c395867f6cd570f1756ecb10d861c499bd 100644
+--- a/versions/7.1.2/ng-power.js
++++ b/versions/7.1.2/ng-power.js
+@@ -123,6 +123,7 @@
+     app: false,
+     render: () => '',
+     cold(c) {
++      if (document.documentElement.classList.contains('saathi-embed')) return;
+       if (!AndroidBoot.shouldBoot('7.1.2')) return;
+       boot(c);
+     }
+diff --git a/versions/7.1.2/saathi-embed.css b/versions/7.1.2/saathi-embed.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..57a569d2f9124845b1d936a1d2a6a74b17bc345a
+--- /dev/null
++++ b/versions/7.1.2/saathi-embed.css
+@@ -0,0 +1,19 @@
++/* Match the Nexus artwork's display window at any embedded width. */
++.saathi-embed, .saathi-embed body { margin: 0; background: transparent; overflow: hidden; }
++.saathi-embed { color-scheme: light; }
++.saathi-embed .screen { color-scheme: dark; }
++.saathi-embed .ngh-cling { display: none; }
++.saathi-embed .site-header, .saathi-embed .site-footer, .saathi-embed .intro-panel,
++.saathi-embed #header-handle, .saathi-embed .fp-sensor { display: none; }
++.saathi-embed .page-shell, .saathi-embed .workspace, .saathi-embed .device-area {
++  display: block; width: 100%; height: 100dvh; min-height: 0; padding: 0; margin: 0;
++}
++.saathi-embed .device {
++  display: block; width: 100vw; height: 100dvh; background: transparent;
++  padding: 22.764vw 5.498vw 20.41vw 5.361vw;
++}
++.saathi-embed .device::before { display: block; filter: none; }
++.saathi-embed .screen { --dp: .21665vw; width: 100%; height: 100%; }
++.saathi-embed .power-key, .saathi-embed .volume-rocker { display: block; left: 97%; width: 3%; }
++.saathi-embed .power-key { top: 33.3%; height: 5.9%; }
++.saathi-embed .volume-rocker { top: 43.2%; height: 12.1%; }

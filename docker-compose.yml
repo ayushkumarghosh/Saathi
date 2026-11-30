@@ -1,0 +1,5 @@
+services:
+  demo:
+    build: ./demo
+    ports:
+      - "${SAATHI_DEMO_PORT:-3000}:80"

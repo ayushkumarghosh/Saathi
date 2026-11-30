@@ -1,0 +1,11 @@
+backend
+android-time-machine
+.saathi-simulator-*
+.env*
+**/.env*
+**/.git
+**/.git/**
+.codex-autonomous-engine/
+tests/
+dist/
+node_modules/

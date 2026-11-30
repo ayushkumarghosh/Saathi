@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8f4">
+  <title>Saathi Demo</title>
+  <meta name="description" content="Meet Saathi, a step-by-step guide to your Android phone, and explore a working Nexus 6P in your browser.">
+  <link rel="stylesheet" href="landing.css">
+  <script defer src="landing.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="./" aria-label="Saathi home"><img class="brand-mark" src="saathi-handshake.png" width="52" height="52" alt="">Saathi</a>
+    <button class="guide-link" id="guide-button" type="button" aria-haspopup="dialog"><span class="help-icon" aria-hidden="true">?</span>Quick guide</button>
+  </header>
+  <main>
+    <div class="hero">
+      <section class="story" aria-labelledby="title">
+        <p class="eyebrow">Android guidance</p>
+        <h1 id="title">Saathi <em>Demo</em></h1>
+        <p class="intro">Tell Saathi what you want to do on your Android phone. It follows along as you go, showing you where to tap or swipe, one step at a time.</p>
+        <button class="launch" id="launch" type="button"><span class="play-icon" aria-hidden="true"></span>Explore the simulator</button>
+        <aside class="example">
+          <span class="voice" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <div><p class="label">Ask Saathi</p><p class="quote">“Find the stopwatch in Clock.”</p></div>
+        </aside>
+      </section>
+      <section class="stage" id="simulator" aria-label="Interactive Android phone">
+        <div class="stage-art" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="stage-top"><span class="stage-label"><span class="live-dot"></span>Android simulator</span><button class="expand" id="expand" type="button" aria-label="Expand simulator" title="Expand simulator"><span aria-hidden="true">⛶</span></button></div>
+        <div class="handset"><iframe title="Saathi on Android 7.1.2" src="android-time-machine/versions/7.1.2/index.html?embed=saathi" allow="microphone 'self'; autoplay 'self'" allowfullscreen></iframe></div>
+        <div class="stage-foot"><span>Google Nexus 6P</span><span>Android 7.1.2 · Nougat</span></div>
+      </section>
+    </div>
+  </main>
+  <footer><span>Saathi Demo</span><span>Simulator by <a href="https://github.com/szabolevi98/android-time-machine">Android Time Machine</a></span></footer>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <form method="dialog"><button class="close" aria-label="Close guide" autofocus>×</button></form>
+    <p class="eyebrow">Quick guide</p><h2 id="guide-title">Find the stopwatch</h2>
+    <p>Try this sample task on the phone. Click or tap to select. Drag or swipe to scroll.</p>
+    <ol><li>Choose <strong>English</strong> or <strong>हिन्दी</strong> in Saathi.</li><li>Tap the microphone and say “Find the stopwatch in Clock.” To write your goal, choose <strong>Type instead</strong>, then <strong>Start guide</strong>.</li><li>Make each tap or swipe yourself. With the mic on, you can interrupt, ask for a different route, or tell Saathi when you’re satisfied.</li></ol>
+    <p class="home-tip">The round Home button takes you back to the launcher.</p>
+  </dialog>
+</body>
+</html>

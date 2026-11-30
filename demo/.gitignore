@@ -1,0 +1,9 @@
+/backend/
+/.env*
+/.vercel/
+/dist/
+/node_modules/
+/android-time-machine/
+/.saathi-simulator-*/
+/.codex-autonomous-engine/
+__pycache__/

@@ -33,7 +33,9 @@ With the private backend available, install its `requirements.txt` in a Python v
 localStorage.setItem('saathi.localApi', 'http://127.0.0.1:8765')
 ```
 
-Clear the override with `localStorage.removeItem('saathi.localApi')`.
+Clear the override with `localStorage.removeItem('saathi.localApi')`. For a single visit, open [the local demo with the local API](http://127.0.0.1:5173/?apiPort=8765). The link selects the backend port for that tab.
+
+To test the same local backend on a USB-connected Android phone, run `adb reverse tcp:8765 tcp:8765`. From the repository root on Windows, install the debug app with `.\gradlew.bat :app:installDebug -PsaathiLocalApiPort=8765`, then open Saathi. Keep the USB connection active while testing.
 
 ## Browser verification
 

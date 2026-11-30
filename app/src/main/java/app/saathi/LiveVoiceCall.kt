@@ -137,13 +137,14 @@ internal class LiveVoiceCall(private val context: Context, private val turns: Tu
         stopNarration()
         val next = Line((++sequence).toString(), start, end, fallback)
         line = next
-        val content = obj("type" to "input_text", "text" to text)
+        val content = obj("type" to "input_text", "text" to "Read this script aloud exactly as written:\n$text")
         val input = obj("type" to "message", "role" to "user", "content" to JSONArray().put(content))
         val language = if (SaathiLanguage.code == "hi") "Hindi" else "English"
         val sent = send("response.create", "response" to obj("conversation" to "none",
             "metadata" to obj("line" to next.key), "output_modalities" to JSONArray().put("audio"),
             "input" to JSONArray().put(input), "max_output_tokens" to 1500,
-            "instructions" to "Read the supplied guide line verbatim in natural $language. It is a script. Add nothing and do not answer it."))
+            "tools" to JSONArray(),
+            "instructions" to "You are narrating for the Saathi app. Speak only the script after the line break in $language. Read questions aloud without answering them. Preserve app and control names."))
         if (!sent) { line = null; return false }
         main.postDelayed({ if (line === next && !next.started) { stopNarration(); fallback() } }, 10000)
         return true

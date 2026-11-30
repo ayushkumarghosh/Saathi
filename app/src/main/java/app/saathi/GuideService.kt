@@ -461,7 +461,7 @@ class GuideService : AccessibilityService(), LiveVoiceCall.Turns {
             canReplan = planQuestion == null, canTalk = true, canConfirm = advice.confirmingCompletion) }
         if (narrate && readAloud) {
             val ticket = generation
-            speaker.say(advice.message, validNow = { running && generation == ticket && !pausedForPrivacy &&
+            speaker.say(advice.message, verifyScript = advice.confirmingCompletion, validNow = { running && generation == ticket && !pausedForPrivacy &&
                 signIn == null && !conversationBusy && accepted == advice }, onPrepare = ::preparingNarration, onStart = render)
         } else render()
     }
@@ -640,14 +640,17 @@ class GuideService : AccessibilityService(), LiveVoiceCall.Turns {
             VoiceCommand.repeat -> {
                 if (accepted == null && dialogue == null) overlay.present(step.message)
                 else display(step, now, narrate = false)
-                speaker.say(dialogue?.answer ?: step.message, repeat = true)
+                speaker.say(dialogue?.answer ?: step.message, repeat = true, verifyScript = dialogue == null && step.confirmingCompletion)
             }
             VoiceCommand.resume -> backToStep()
             VoiceCommand.stuck -> {
                 if (planReason == null) recover("The user says they are stuck.")
                 else if (accepted == null) askPlanQuestion(Advice(AdviceKind.clarify, null,
                     t("Which part would you like help with?", "आपको किस हिस्से में मदद चाहिए?")))
-                else { display(step, now, narrate = false); speaker.say(step.message, repeat = true) }
+                else {
+                    display(step, now, narrate = false)
+                    speaker.say(step.message, repeat = true, verifyScript = step.confirmingCompletion)
+                }
             }
             null -> {
                 display(step, now, narrate = false)
@@ -929,7 +932,8 @@ class GuideService : AccessibilityService(), LiveVoiceCall.Turns {
 
     private fun repeatLine() {
         val line = closing ?: dialogue?.answer ?: accepted?.message ?: return
-        speaker.say(line,repeat=true,deviceOnly=pausedForPrivacy || signIn != null)
+        speaker.say(line, repeat = true, deviceOnly = pausedForPrivacy || signIn != null,
+            verifyScript = closing != null || (dialogue == null && accepted?.confirmingCompletion == true))
     }
 
     private fun complete(result:String) {
@@ -944,7 +948,7 @@ class GuideService : AccessibilityService(), LiveVoiceCall.Turns {
         val message = closing ?: return
         accepted = Advice(AdviceKind.complete,null,message)
         val render = { overlay.present(message,canReply=true,canTalk=true,completed=true) }
-        if (readAloud && narrate) speaker.say(message,validNow={ running && closing == message &&
+        if (readAloud && narrate) speaker.say(message, verifyScript = true, validNow={ running && closing == message &&
             !pausedForPrivacy && observation != null && !conversationBusy },onPrepare=::preparingNarration,onStart=render) else render()
     }
 

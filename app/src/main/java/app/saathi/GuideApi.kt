@@ -7,9 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal object GuideApi {
-    private const val BACKEND_URL = "https://saathi-demo-api.vercel.app"
-
-    private fun connection(path: String) = (URL("$BACKEND_URL/$path").openConnection() as HttpURLConnection).apply {
+    private fun connection(path: String) = (URL("${BuildConfig.BACKEND_URL}/$path").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         instanceFollowRedirects = false
         connectTimeout = 10000

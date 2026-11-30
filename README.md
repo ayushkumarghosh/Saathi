@@ -2,7 +2,9 @@
 
 Saathi helps people find their way around an Android phone, one tap at a time. Someone who wants to time a walk can ask “Find the stopwatch in Clock” in English or “घड़ी में स्टॉपवॉच ढूँढो” in Hindi. Saathi highlights the next control, shows how to tap or swipe, and can read the instruction aloud. The person holding the phone makes each choice.
 
-**[Try the live Saathi demo on Vercel](https://saathi-guide-preview.vercel.app/?_vercel_share=B6XQO2G0Rbi5ju0kyRQeS6IgVxczCsDG)**
+**[Try the live Saathi demo on Vercel](https://saathi-demo-five.vercel.app/)**
+
+[Read the pitch deck (PDF)](output/pdf/Saathi-Pitch-Deck.pdf) for the audience, architecture, estimated model cost per user and proposed launch plan.
 
 ## Who it helps
 
@@ -54,7 +56,7 @@ For the stopwatch example, the planner can propose a route through Clock. On eac
 
 With hands-free listening enabled and microphone permission granted, you can interrupt an instruction, ask a question, or change the goal by speaking. Vercel negotiates a WebRTC call with GPT-Realtime-2.1 mini. During the call the microphone streams directly to OpenAI, which detects speech and turn endings. The same connection carries spoken guide instructions back to the phone. Open **More** on the guide card to mute or unmute the microphone, repeat an instruction, ask a question or change your goal. A private handoff or unreadable screen pauses capture. Stopping the guide or locking the device ends the microphone session. You can also type or use the single-turn microphone.
 
-Saathi shows each instruction alongside the highlighted control as narration starts. Drag the card to reposition it. **Voice & privacy** lets you turn narration off or use an installed device voice in your selected language. The default OpenAI voice supports English and Hindi. If narration is unavailable, the instruction remains readable.
+Saathi shows each instruction alongside the highlighted control as narration starts. Drag the card to reposition it. **Voice & privacy** lets you turn narration off or use an installed device voice in your selected language. GPT-Realtime-2.1 mini generates cloud narration in English and Hindi. If narration is unavailable, the instruction remains readable.
 
 Answer a clarification, ask about the step, or give a different goal at any time during guidance. When you confirm success, Saathi asks whether it can help with anything else. Say your next goal to continue from the current screen, or say “No, thank you” to finish.
 

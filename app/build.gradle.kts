@@ -13,8 +13,21 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
+        buildConfigField("String", "BACKEND_URL", "\"https://saathi-demo-api.vercel.app\"")
     }
-    buildFeatures { compose = true }
+    buildTypes {
+        debug {
+            providers.gradleProperty("saathiLocalApiPort").orNull?.let { value ->
+                val port = value.toInt()
+                require(port in 1..65535) { "saathiLocalApiPort must be a valid TCP port" }
+                buildConfigField("String", "BACKEND_URL", "\"http://127.0.0.1:$port\"")
+            }
+        }
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

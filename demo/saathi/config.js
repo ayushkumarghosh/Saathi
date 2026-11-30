@@ -2,8 +2,17 @@
   const production = 'https://saathi-demo-api.vercel.app';
   let base = production;
   if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    // The landing page embeds the simulator in a same-origin frame.
+    let port = new URLSearchParams(location.search).get('apiPort');
     try {
-      const override = new URL(localStorage.getItem('saathi.localApi'));
+      if (!port && parent.location.origin === location.origin) {
+        port = new URLSearchParams(parent.location.search).get('apiPort');
+      }
+    } catch { /* A cross-origin embed cannot configure the local API. */ }
+    try {
+      const override = /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535
+        ? new URL('http://127.0.0.1:' + port)
+        : new URL(localStorage.getItem('saathi.localApi'));
       if (['http:', 'https:'].includes(override.protocol) &&
           ['localhost', '127.0.0.1', '[::1]'].includes(override.hostname)) base = override.origin;
     } catch { /* Default to production when no local override is set. */ }

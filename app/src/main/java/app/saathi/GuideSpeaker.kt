@@ -20,7 +20,8 @@ internal class GuideSpeaker(private val context: Context) {
     private var request: HttpURLConnection? = null
     private var generation = 0L
     private var playback: AudioTrack? = null
-    private var clip: Pair<String, ByteArray>? = null
+    private data class Clip(val key: String, val pcm: ByteArray, val scriptVerified: Boolean)
+    private var clip: Clip? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingDevice: (() -> Unit)? = null
@@ -36,7 +37,7 @@ internal class GuideSpeaker(private val context: Context) {
 
     var useDeviceVoice = false
 
-    fun say(message: String, repeat: Boolean = false, deviceOnly: Boolean = false,
+    fun say(message: String, repeat: Boolean = false, deviceOnly: Boolean = false, verifyScript: Boolean = false,
             validNow: () -> Boolean = { true }, onPrepare: () -> Unit = {}, onStart: () -> Unit = {}) {
         val key = SaathiLanguage.code + ":" + message
         if (!repeat && current == key) {
@@ -49,6 +50,9 @@ internal class GuideSpeaker(private val context: Context) {
         current = key; valid = validNow; reveal = onStart
         val ticket = generation
         if (deviceOnly || useDeviceVoice) { device(message,ticket); return }
+        // The live call streams its answer immediately. For scripted questions, wait for
+        // /speech to match the transcript to the displayed line before playing any audio.
+        if (verifyScript) { cloud(message, key, ticket, verifyScript = true); return }
         val remote = LiveMicService.active?.narrate(message, start = {
             if (ticket == generation && valid()) {
                 spokenLine = message
@@ -63,8 +67,11 @@ internal class GuideSpeaker(private val context: Context) {
         if (remote != true) cloud(message, key, ticket)
     }
 
-    private fun cloud(message: String, key: String, ticket: Long) {
-        clip?.takeIf { it.first == key }?.let { play(message,it.second,ticket); return }
+    private fun cloud(message: String, key: String, ticket: Long, verifyScript: Boolean = false) {
+        clip?.takeIf { it.key == key && (!verifyScript || it.scriptVerified) }?.let {
+            play(message, it.pcm, ticket)
+            return
+        }
         val connection = GuideApi.speechConnection()
         request = connection
         worker.execute {
@@ -73,7 +80,7 @@ internal class GuideSpeaker(private val context: Context) {
                 if (ticket != generation || !valid()) return@post
                 request = null
                 if (audio == null) device(message,ticket)
-                else { clip = key to audio; play(message,audio,ticket) }
+                else { clip = Clip(key, audio, scriptVerified = true); play(message,audio,ticket) }
             }
         }
     }
@@ -86,7 +93,7 @@ internal class GuideSpeaker(private val context: Context) {
         callback?.invoke()
     }
     fun cacheAnswer(message: String, pcm: ByteArray?) {
-        if (pcm != null) clip = SaathiLanguage.code + ":" + message to pcm
+        if (pcm != null) clip = Clip(SaathiLanguage.code + ":" + message, pcm, scriptVerified = false)
     }
     private fun audioAttributes() = AudioAttributes.Builder()
         .setUsage(if (LiveMicService.active?.duplex == true) AudioAttributes.USAGE_VOICE_COMMUNICATION
